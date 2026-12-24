@@ -1,69 +1,220 @@
-"""Local-only HTTP interface for the SEED engine."""
+"""SSM HTTP interface. Keep the published port on loopback behind the HTTPS proxy."""
+from contextlib import closing
+import csv
+from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
-import csv, io, json, sqlite3, zipfile
+import io
+import json
 from pathlib import Path
-from seed_analytics import connect, entities, import_zip, stats, browse
+import sqlite3
+from urllib.parse import parse_qs, urlparse
+import zipfile
+
+from seed_analytics import connect, entities, import_zip, stats, browse, cols
 from seed_native import native_path
+import ssm_auth as auth
 import ssm_update
 
-def serve(db_path,port=8765,host="127.0.0.1"):
-    native=native_path()
+ROOT = Path(__file__).resolve().parent
+BRAND_ASSETS = {
+    "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
+    "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
+    "/favicon.ico": ("favicon.ico", "image/x-icon"),
+}
+
+
+def make_server(db_path, port=28467, host="127.0.0.1"):
+    native = native_path()
     if native:
         import subprocess
-        subprocess.run([native,"--version"],check=True,timeout=10)
-    if db_path==":memory:": raise ValueError("Web app requires a persistent database file")
-    with connect(db_path):pass
+        subprocess.run([native, "--version"], check=True, timeout=10)
+    if db_path == ":memory:":
+        raise ValueError("Web app requires a persistent database file")
+    with closing(connect(db_path)) as db:
+        auth.initialize(db)
+    limiter = auth.LoginLimiter()
+
     class Handler(BaseHTTPRequestHandler):
-        def send(self,content,content_type,status=200,extra=None):
-            if isinstance(content,str):content=content.encode()
-            self.send_response(status);self.send_header("Content-Type",content_type)
-            self.send_header("Content-Length",str(len(content)));self.send_header("Cache-Control","no-store")
-            self.send_header("X-Content-Type-Options","nosniff")
-            self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'")
-            if extra:
-                for k,v in extra.items():self.send_header(k,v)
-            self.end_headers();self.wfile.write(content)
-        def js(self,data,status=200):self.send(json.dumps(data,allow_nan=False),"application/json",status)
-        def params(self):
-            if self.headers.get("Host") not in {f"127.0.0.1:{port}",f"localhost:{port}"}:raise ValueError("Local host required")
-            u=urlparse(self.path)
-            return u.path,{k:v[0] for k,v in parse_qs(u.query,keep_blank_values=True).items()}
-        def args(self,p):
-            return (p["entity"],p["kind"],int(p["start"]) if p.get("start") else None,int(p["end"]) if p.get("end") else None)
+        timeout = 30
+
+        def log_request(self, code="-", size="-"):
+            # Omit query strings containing private names or search terms.
+            self.log_message("%s %s %s", self.command, self.path.partition("?")[0], code)
+
+        def send(self, content, content_type, status=200, extra=None):
+            if isinstance(content, str):
+                content = content.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                             "style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; "
+                             "base-uri 'none'; form-action 'self'")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(content)
+
+        def js(self, data, status=200, extra=None):
+            self.send(json.dumps(data, allow_nan=False), "application/json", status, extra)
+
+        def cookie(self, token):
+            age = auth.SESSION_SECONDS if token else 0
+            flags = "; Secure" if self.https else ""
+            return {"Set-Cookie": f"{self.cookie_name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{flags}"}
+
+        def body(self, limit):
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= limit or self.headers.get("Transfer-Encoding"):
+                raise ValueError("Missing or oversized request body.")
+            body = self.rfile.read(size)
+            if len(body) != size:
+                raise ValueError("Incomplete request.")
+            return body
+
+        def json_body(self):
+            if self.headers.get_content_type() != "application/json":
+                raise ValueError("JSON required.")
+            data = json.loads(self.body(16384))
+            if not isinstance(data, dict):
+                raise ValueError("Expected an object.")
+            return data
+
         def do_GET(self):
-            try:
-                path,p=self.params()
-                if path=="/health":return self.js({"status":"ok","core":"rust" if native else "python-reference","version":ssm_update.VERSION})
-                if path=="/api/version":return self.js({"current":ssm_update.VERSION,"repository":ssm_update.REPOSITORY})
-                if path=="/api/update":return self.js(ssm_update.check())
-                if path in ("/download/install.sh","/download/install.bat"):
-                    filename=path.rsplit("/",1)[-1]
-                    return self.send(Path(__file__).with_name(filename).read_bytes(),"application/octet-stream",extra={"Content-Disposition":f'attachment; filename="{filename}"'})
-                if path=="/":return self.send(Path(__file__).with_name("dashboard.html").read_bytes(),"text/html; charset=utf-8")
-                with connect(db_path) as db:
-                    if path=="/api/entities":return self.js(entities(db))
-                    if path=="/api/analytics":return self.js(stats(db,*self.args(p)))
-                    if path in ("/api/rows","/api/export"):
-                        e,k,a,b=self.args(p); table=p["table"]
-                        rows=browse(db,e,k,table,a,b,p.get("q",""),1000000 if path.endswith("export") else int(p.get("limit",200)),0 if path.endswith("export") else int(p.get("offset",0)))
-                        if path.endswith("rows"):return self.js(rows)
-                        from seed_analytics import cols
-                        buf=io.StringIO();w=csv.DictWriter(buf,fieldnames=[c for c,_ in cols(table)]);w.writeheader();w.writerows(rows)
-                        return self.send(buf.getvalue(),"text/csv; charset=utf-8",extra={"Content-Disposition":f'attachment; filename="{table}.csv"'})
-                self.js({"error":"Not found"},404)
-            except (ValueError,KeyError,sqlite3.Error,RuntimeError) as exc:self.js({"error":str(exc)},400)
+            self.dispatch(False)
+
         def do_POST(self):
+            self.dispatch(True)
+
+        def dispatch(self, post):
             try:
-                path,p=self.params()
-                if path!="/api/import":return self.js({"error":"Not found"},404)
-                if self.headers.get("Origin") not in {f"http://127.0.0.1:{port}",f"http://localhost:{port}"}:raise ValueError("Untrusted origin")
-                size=int(self.headers.get("Content-Length","0"))
-                if size<=0 or size>20*1024*1024:raise ValueError("ZIP size must be 1–20 MiB")
-                with connect(db_path) as db:
-                    r=import_zip(db,self.rfile.read(size),p["filename"],p["entity"],p["kind"],int(p["end_day"]) if p.get("end_day") else None)
-                self.js(r)
-            except (ValueError,KeyError,sqlite3.Error,zipfile.BadZipFile,RuntimeError,OverflowError) as exc:self.js({"error":str(exc)},400)
-    server=ThreadingHTTPServer((host,port),Handler)
-    print(f"SSM: http://127.0.0.1:{port} (local only)",flush=True)
-    server.serve_forever()
+                hosts = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+                if self.headers.get("Host") not in hosts:
+                    raise auth.AuthError("Invalid host.")
+                url = urlparse(self.path)
+                path = url.path
+                params = {k: v[0] for k, v in parse_qs(url.query, keep_blank_values=True).items()}
+                if not post:
+                    if path in BRAND_ASSETS:
+                        filename, mime = BRAND_ASSETS[path]
+                        return self.send((ROOT / "brand" / filename).read_bytes(), mime)
+                    if path == "/health":
+                        return self.js({"status": "ok", "core": "rust" if native else "python-reference",
+                                        "version": ssm_update.VERSION})
+                    if path == "/api/version":
+                        return self.js({"current": ssm_update.VERSION, "repository": ssm_update.REPOSITORY})
+                elif (self.headers.get("Origin") != "http://" + self.headers["Host"] or
+                      self.headers.get("X-SSM-Request") != "1"):
+                    raise auth.AuthError("Untrusted request.")
+                self.https = self.headers.get("X-Forwarded-Proto") == "https"
+                self.cookie_name = "__Host-ssm" if self.https else "ssm_local"
+                cookie = SimpleCookie(self.headers.get("Cookie", "")).get(self.cookie_name)
+                token = cookie.value if cookie else ""
+                with closing(sqlite3.connect(db_path, timeout=10)) as db:
+                    db.row_factory = sqlite3.Row
+                    db.execute("PRAGMA foreign_keys=ON")
+                    if post and path == "/api/login":
+                        if not auth.ready(db):
+                            raise auth.AuthError("Host setup required.", 503)
+                        data = self.json_body()
+                        address = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[-1].strip()
+                        new = auth.login(db, data.get("identity"), data.get("password"), limiter, address)
+                        return self.js({"ok": True}, extra=self.cookie(new))
+                    if post and path == "/api/logout":
+                        with db:
+                            db.execute("DELETE FROM sessions WHERE digest=?", (auth.digest(token),))
+                        return self.js({"ok": True}, extra=self.cookie(""))
+                    user = auth.current(db, token)
+                    if not post and path == "/":
+                        page = "dashboard.html" if user else "login.html"
+                        return self.send((ROOT / page).read_bytes(), "text/html; charset=utf-8")
+                    if not post and path == "/api/session" and not user:
+                        return self.js({"user": None, "ready": auth.ready(db)})
+                    if not user:
+                        raise auth.AuthError("Sign in required.", 401)
+                    if post:
+                        return self.write_api(db, user, path, params, token)
+                    return self.read_api(db, user, path, params)
+            except auth.AuthError as exc:
+                self.js({"error": str(exc)}, exc.status)
+            except (KeyError, TypeError, OverflowError, CookieError, RecursionError, UnicodeError):
+                self.js({"error": "Invalid request."}, 400)
+            except (ValueError, zipfile.BadZipFile, csv.Error) as exc:
+                self.js({"error": str(exc)}, 400)
+            except (sqlite3.Error, RuntimeError):
+                self.js({"error": "Unable to process the request."}, 500)
+
+        def read_api(self, db, user, path, p):
+            if path == "/api/session":
+                targets = [{"entity": name, "kind": kind} for (name, kind), caps
+                           in auth.permissions(db, user).items() if "reports.post" in caps]
+                return self.js({"user": user, "postTargets": targets})
+            if path == "/api/entities":
+                rights = auth.permissions(db, user)
+                return self.js([item for item in entities(db) if user["role"] == "host" or
+                                "reports.view" in rights.get((item["entity"], item["entity_kind"]), set())])
+            if path in ("/api/analytics", "/api/rows", "/api/export"):
+                name, kind = auth.require(db, user, "reports.view", p["entity"], p["kind"])
+                start = int(p["start"]) if p.get("start") else None
+                end = int(p["end"]) if p.get("end") else None
+                if path == "/api/analytics":
+                    return self.js(stats(db, name, kind, start, end))
+                table = p["table"]
+                rows = browse(db, name, kind, table, start, end, p.get("q", ""),
+                              1000000 if path == "/api/export" else int(p.get("limit", 200)),
+                              int(p.get("offset", 0)))
+                if path == "/api/rows":
+                    return self.js(rows)
+                buf = io.StringIO()
+                writer = csv.DictWriter(buf, fieldnames=[c for c, _ in cols(table)])
+                writer.writeheader()
+                writer.writerows(rows)
+                return self.send(buf.getvalue(), "text/csv; charset=utf-8",
+                                 extra={"Content-Disposition": f'attachment; filename="{table}.csv"'})
+            auth.host_only(user)
+            if path == "/api/admin":
+                return self.js(auth.admin_data(db))
+            if path == "/api/update":
+                return self.js(ssm_update.check())
+            if path in ("/download/install.sh", "/download/install.bat"):
+                filename = path.rsplit("/", 1)[-1]
+                return self.send((ROOT / filename).read_bytes(), "application/octet-stream",
+                                 extra={"Content-Disposition": f'attachment; filename="{filename}"'})
+            self.js({"error": "Not found"}, 404)
+
+        def write_api(self, db, user, path, p, token):
+            if path == "/api/import":
+                name, kind = auth.require(db, user, "reports.post", p["entity"], p["kind"])
+                data = self.body(20 * 1024 * 1024)
+                # Recheck after receiving the upload, serializing against grant revocation.
+                db.execute("BEGIN IMMEDIATE")
+                fresh = auth.current(db, token)
+                if not fresh:
+                    raise auth.AuthError("Sign in required.", 401)
+                auth.require(db, fresh, "reports.post", name, kind)
+                result = import_zip(db, data, p["filename"], name, kind,
+                                    int(p["end_day"]) if p.get("end_day") else None)
+                if "reports.view" not in auth.permissions(db, fresh).get((name, kind), set()) and fresh["role"] != "host":
+                    return self.js({"status": "accepted"})
+                return self.js(result)
+            if path == "/api/password":
+                auth.change_password(db, user, self.json_body())
+                return self.js({"ok": True}, extra=self.cookie(""))
+            auth.host_only(user)
+            if path == "/api/admin/accounts":
+                return self.js({"id": auth.save_account(db, self.json_body())})
+            if path == "/api/admin/rules":
+                auth.save_rules(db, self.json_body())
+                return self.js({"ok": True})
+            self.js({"error": "Not found"}, 404)
+
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def serve(db_path, port=28467, host="127.0.0.1"):
+    with make_server(db_path, port, host) as server:
+        print(f"SSM: http://127.0.0.1:{port}", flush=True)
+        server.serve_forever()

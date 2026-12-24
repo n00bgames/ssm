@@ -227,7 +227,7 @@ def main():
     i=sub.add_parser("import");i.add_argument("file",type=Path);i.add_argument("--entity",required=True);i.add_argument("--kind",choices=["society","business"],required=True);i.add_argument("--end-day",type=int)
     sub.add_parser("entities")
     a=sub.add_parser("analytics");a.add_argument("--entity",required=True);a.add_argument("--kind",choices=["society","business"],required=True);a.add_argument("--start",type=int);a.add_argument("--end",type=int)
-    s=sub.add_parser("serve");s.add_argument("--port",type=int,default=8765);s.add_argument("--host",choices=["127.0.0.1","0.0.0.0"],default="127.0.0.1",help="Use 0.0.0.0 only inside a locally published container")
+    s=sub.add_parser("serve");s.add_argument("--port",type=int,default=28467);s.add_argument("--host",choices=["127.0.0.1","0.0.0.0"],default="127.0.0.1",help="Use 0.0.0.0 only inside a locally published container")
     args=ap.parse_args()
     if args.command=="serve":
         from seed_web import serve

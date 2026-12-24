@@ -4,6 +4,14 @@
 !seed_native.py
 !seed_web.py
 !dashboard.html
+!login.html
+!setup_host.py
+!ssm_auth.py
+!test_access.py
+!brand/
+!brand/ssm.svg
+!brand/ssm-icon.svg
+!brand/favicon.ico
 !test_seed_analytics.py
 !test_seed_native.py
 !rust-core/

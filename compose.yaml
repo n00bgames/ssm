@@ -6,7 +6,7 @@ services:
       dockerfile: Dockerfile
     image: ssm:local
     ports:
-      - "127.0.0.1:8765:8765"
+      - "127.0.0.1:28467:28467"
     volumes:
       - seed-data:/data
     read_only: true

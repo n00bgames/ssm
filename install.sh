@@ -57,5 +57,5 @@ if ! "${compose[@]}" up -d --wait --wait-timeout 180; then
   fi
   exit 1
 fi
-echo "SSM $(cat VERSION) is running at http://127.0.0.1:8765"
+echo "SSM $(cat VERSION) is running at http://127.0.0.1:28467"
 echo 'Imported data persists in the configured Docker volume. Never run down -v to update.'

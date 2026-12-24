@@ -21,8 +21,8 @@ jobs:
       - name: Start and verify SSM
         run: |
           docker compose up -d --wait --wait-timeout 180
-          curl -fsS http://127.0.0.1:8765/health | python -c 'import json,sys; d=json.load(sys.stdin); assert d["core"]=="rust" and d["status"]=="ok"'
-          curl -fsS http://127.0.0.1:8765/api/version
+          curl -fsS http://127.0.0.1:28467/health | python -c 'import json,sys; d=json.load(sys.stdin); assert d["core"]=="rust" and d["status"]=="ok"'
+          curl -fsS http://127.0.0.1:28467/api/version
       - name: Container logs
         if: always()
         run: docker compose logs

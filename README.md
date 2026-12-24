@@ -1,6 +1,6 @@
-# SSM — SEED Society Manager
+# <img src="brand/ssm-icon.svg" alt="" width="36" height="36"> SSM — SEED Society Manager
 
-An independent community analytics project for the society-development MMO [SEED](https://seed.game/). Early containerized prototype (v0.3.0): local finance and society-statistics analytics, with industrial progression planning intended for later iterations.
+An independent community analytics project for the society-development MMO [SEED](https://seed.game/). The v0.4.0 prototype provides finance and society analytics with per-entity report access.
 
 ## Install on Windows or Linux
 
@@ -30,13 +30,41 @@ docker compose ps
 docker compose logs -f seed
 ```
 
-Open http://127.0.0.1:8765. Enter a stable name and the entity type (business or society), select your original ZIP export(s), and import. Use the **same entity name and type** for overlapping reports.
+## Create the host and sign in
 
-The image builds a dependency-free Rust worker, runs its unit tests, then runs Python integration tests with native mode required. Runtime uses an unprivileged account, read-only root filesystem, dropped capabilities, and local host port binding. Health endpoint: http://127.0.0.1:8765/health; a ready container reports `core: rust`.
+Until the first host exists, the web application displays a setup notice and blocks access to reports and uploads. There is no default password or web registration. Run setup from a trusted terminal in the installation directory after the service starts.
+
+On Windows run `.\setup-host.bat`. On any Docker Compose host run the equivalent command below.
+
+```sh
+docker compose exec seed python setup_host.py --db /data/seed.sqlite3
+```
+
+Choose a username, optional email and a password of 15–256 characters. Password entry is hidden. Setup refuses to overwrite an existing host. For recovery append `--reset-password` to the same command, then enter the existing host username and a new password. This revokes all host sessions. For a non-Docker installation use `python setup_host.py --db seed.sqlite3` with the same database path the server uses.
+
+Refresh http://127.0.0.1:28467 and sign in with the username or email. Both identifiers are case insensitive. The host can open **Manage access** to create users, change roles, disable accounts and reset passwords. Email is a login identifier only. Users can change their own passwords. Changes to account details and passwords revoke that user's sessions.
+
+### Grant access
+
+- **Host** has full access to all businesses and societies, account management and software updates. Only the setup script can create the single host.
+- **Leader**, **Parliament**, **Citizen** and **Guest** each require a login. Each account has one role across the instance. These roles have no initial grants and do not inherit from one another.
+- In **Report permissions**, pick a role or person, entity type and exact case-sensitive name. Choose an existing name or type one to authorize a first upload. Businesses and societies with matching names are distinct.
+- **View reports** permits analytics, history, raw rows and CSV export for that entity. **Post reports** allows ZIP imports for it, independently of View. Both apply to all valid report types for the chosen entity. The host can import a new entity directly.
+- **Allow** or **Deny** on a user overrides the role for that permission. **Use role** removes a personal exception and **Default** removes a role rule. Saved rules can be edited below the form. The server checks permissions on each request. Refresh the page to update selectors after a grant changes.
+
+For example, allow Citizen to view a society, allow Parliament to view and post, then give one Citizen a personal Post grant. A business in that society requires its own rules. ZIP files lack a reliable entity ID, so check the selected target before uploading.
+
+### Hosting notes
+
+Passwords use salted scrypt. SSM stores session token digests in the database and expires sessions after 12 hours. Sign-in throttling runs in memory per server process. Keep the published port on loopback. For remote use, terminate HTTPS at a trusted proxy, reject POSTs whose Origin differs from the exact public origin, forward the validated Origin and Host as the loopback values, and set X-Forwarded-Proto to https for secure cookies. Preserve the X-SSM-Request header. Keep the database, backups, Docker access and server CLI private. Local database and CLI access bypass web permissions.
+
+For future features, add capability keys to `ssm_auth.CAPABILITIES`, enforce them with `require` at each corresponding server route and add allow/deny tests. The permission editor reads the registry. New capabilities start denied for non-hosts.
+
+The image builds a dependency-free Rust worker, runs its unit tests, then runs Python integration tests with native mode required. Runtime uses an unprivileged account, read-only root filesystem, dropped capabilities, and local host port binding. Health endpoint: http://127.0.0.1:28467/health; a ready container reports `core: rust`.
 
 ## Updates and data preservation
 
-Open **Updates** in the dashboard, then **Check GitHub**. SSM compares the running `VERSION` to the latest stable GitHub release; if no release exists it checks the official main branch's VERSION (development channel). A newer version offers the matching host installer and exact ref command. Download and launch it locally with the shown `--ref`. This is a deliberately user-initiated host update, not direct Docker access from an unauthenticated browser. No Docker socket, privileged helper, credentials or automated code execution is exposed to the dashboard. Only public version metadata leaves the instance; no entity or financial data are sent.
+As the host, open **Updates** in the dashboard, then **Check GitHub**. SSM compares the running `VERSION` to the latest stable GitHub release; if no release exists it checks the official main branch's VERSION (development channel). A newer version offers the matching host installer and exact ref command. Download and launch it locally with the shown `--ref`. Run updates on the host. No Docker socket, privileged helper, credentials or automated code execution is exposed to the dashboard. Only public version metadata leaves the instance; no entity or financial data are sent.
 
 The installer backs up the running database using SQLite's consistent backup API into `/data/backups`, then checks out/builds the target release. The old running service is not replaced unless build/tests pass. If the new service fails health, the installer attempts an application-only rollback; it does not silently restore a database or undo schema changes. Backups remain private in the volume. For stopped deployments, make a separate backup before updates. Always keep an offline backup for important data. Main branch updates are not pinned release artifacts; tags are recommended once published.
 
@@ -49,7 +77,7 @@ docker compose run --rm --no-deps seed entities
 docker compose run --rm --no-deps seed analytics --entity "Example Town" --kind society
 ```
 
-Keep the unauthenticated local service on loopback. A public multiuser deployment requires additional authentication, authorization, and operational design.
+Back up the database before upgrades. Older versions without access control will expose stored reports if restored to a network-facing service.
 
 ## Development architecture and non-container mode
 
@@ -64,6 +92,7 @@ Python 3.11+ and Rust 1.85+ are needed to develop and test the native path witho
 cargo test --manifest-path rust-core/Cargo.toml --locked --offline
 cargo build --manifest-path rust-core/Cargo.toml --release --locked --offline
 python -m unittest -v
+python setup_host.py --db seed.sqlite3  # first run only
 python seed_analytics.py serve
 ```
 
@@ -86,10 +115,14 @@ Supply `--end-day` for a nonstandard report filename. CLI analytics accepts `--s
 - Finance: income, expenditure, net cash flow, opening/closing balance, category, counterparty, resource trades and weighted unit values, daily cash flow, daily balance and daily resource unit values.
 - Society: all overview metric time series, period changes, population events and mortality, most recent needs, skills, mood contributors and wealth distribution; resource stock snapshots and recorded production, gathering, use and decay totals.
 - Browse and filter every time-indexed raw dataset (200 rows/page) and export up to one million filtered canonical rows per CSV. Category summary originals remain in the database; canonical categories are recalculated from transactions. All original rows, including duplicates, remain in each archived source.
-- Select entity and tau range. No API key, remote service, or browser uploads to third parties.
+- Select entity and tau range. The dashboard uploads reports to the SSM server you are using. All users of that instance share its database.
 
 ## Limitations and next steps
 
-An early local prototype, not a deployed multiuser service. Container configuration and Rust implementation have not been compiled or run in the local development workspace (Cargo and Docker unavailable). The GitHub CI and Docker build are the required native verification gates when available. Reference-mode regression and HTTP smoke passed. Entity names must be entered consistently; no rename or delete workflow yet. Unknown/incomplete windows are not verified from explicit export metadata. Historical revisions require manual adjudication, not currently exposed via UI. No production recipe data, forecasts, workforce scheduling, cross-entity consolidation, or permissions system yet. Resource flow totals capture only recorded events and are not a prediction of stock change. The statistical series retain nulls; aggregate rates and skills must not be interpreted as individual records. No exact real-time epoch is established. The project name is SSM (SEED Society Manager). An open-source license selection is pending maintainer approval; public repository visibility alone is not a license.
+This is an early single-server prototype. The local Docker build passed Rust and Python tests with the native worker enabled. See [GitHub Actions](https://github.com/n00bgames/ssm/actions/workflows/ci.yml) for the latest build results. Entity names must be entered consistently; no rename or delete workflow yet. Unknown/incomplete windows are not verified from explicit export metadata. Historical revisions require manual adjudication, not currently exposed via UI. No production recipe data, forecasts, workforce scheduling or cross-entity consolidation yet. Resource flow totals capture only recorded events and are not a prediction of stock change. The statistical series retain nulls; aggregate rates and skills must not be interpreted as individual records. No exact real-time epoch is established.
 
 Real game exports, databases and secrets are private and excluded from version control. Synthetic tests only are bundled. No official affiliation with SEED is claimed.
+
+## License
+
+SSM is licensed under the [GNU Affero General Public License, version 3](LICENSE).

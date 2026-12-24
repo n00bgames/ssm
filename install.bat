@@ -67,7 +67,7 @@ git checkout --detach "%TARGET%" || goto fail
 echo Building SSM...
 docker compose -p ssm build || goto buildfailed
 docker compose -p ssm up -d --wait --wait-timeout 180 || goto rollback
-echo SSM is running at http://127.0.0.1:8765
+echo SSM is running at http://127.0.0.1:28467
 echo Imported data persists in the configured Docker volume. Never run down -v to update.
 popd
 exit /b 0
