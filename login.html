@@ -16,7 +16,8 @@ body::before{content:"";position:absolute;inset:0;z-index:-1;background:
   repeating-radial-gradient(ellipse 86% 80% at 105% -30%,transparent 0 13px,#ffc21a26 14px,transparent 15px);
   mask-image:linear-gradient(138deg,transparent 19%,black 37%,transparent 60%,black 105%)}
 main{width:min(100%,410px)}
-img{width:244px;max-width:80%;display:block;margin:0 auto 32px}
+.home{width:244px;max-width:80%;display:block;margin:0 auto 32px}
+.home img{width:100%;display:block}
 section{background:#272726;border:1px solid #484742;border-radius:22px;padding:clamp(24px,5vw,34px);box-shadow:0 18px 70px #0003}
 h1{margin:0;font-size:25px;letter-spacing:-.6px}
 label{display:block;margin:18px 0 0;color:#d4d2c8;font-size:14px;font-weight:600}
@@ -29,7 +30,7 @@ p{color:#c3c1b7;margin:12px 0 0}#error{color:#ff997b}#error:empty{display:none}
 </head>
 <body>
 <main>
-<img src="/brand/ssm.svg" alt="SSM — SEED Society Manager">
+<a class="home" href="/" aria-label="SSM home"><img src="/brand/ssm.svg" alt="SSM — SEED Society Manager"></a>
 <section>
 <h1 id="title">Sign in</h1>
 <p id="status" role="status">Checking server…</p>

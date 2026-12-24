@@ -1,7 +1,7 @@
 """SSM version and GitHub update discovery (no remote code execution).
 
-The container can discover a newer version but never receives Docker daemon
-access. The user runs the matching host installer explicitly.
+This module retains release metadata for the manual installer API.
+Main-branch deployments use ssm_deploy and the separate host helper.
 """
 from pathlib import Path
 from urllib.error import HTTPError, URLError

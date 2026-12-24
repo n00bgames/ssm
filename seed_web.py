@@ -14,6 +14,7 @@ from seed_analytics import connect, entities, import_zip, stats, browse, cols
 from seed_native import native_path
 import ssm_auth as auth
 import ssm_update
+import ssm_deploy
 
 ROOT = Path(__file__).resolve().parent
 BRAND_ASSETS = {
@@ -32,6 +33,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         raise ValueError("Web app requires a persistent database file")
     with closing(connect(db_path)) as db:
         auth.initialize(db)
+        ssm_deploy.initialize(db)
     limiter = auth.LoginLimiter()
 
     class Handler(BaseHTTPRequestHandler):
@@ -179,6 +181,10 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 return self.js(auth.admin_data(db))
             if path == "/api/update":
                 return self.js(ssm_update.check())
+            if path == "/api/deployment":
+                return self.js(ssm_deploy.check(db))
+            if path == "/api/deployment/status":
+                return self.js(ssm_deploy.status(db))
             if path in ("/download/install.sh", "/download/install.bat"):
                 filename = path.rsplit("/", 1)[-1]
                 return self.send((ROOT / filename).read_bytes(), "application/octet-stream",
@@ -204,6 +210,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 auth.change_password(db, user, self.json_body())
                 return self.js({"ok": True}, extra=self.cookie(""))
             auth.host_only(user)
+            if path == "/api/deployment":
+                return self.js(ssm_deploy.enqueue(db, self.json_body()["target"]), 202)
             if path == "/api/admin/accounts":
                 return self.js({"id": auth.save_account(db, self.json_body())})
             if path == "/api/admin/rules":

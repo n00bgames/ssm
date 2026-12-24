@@ -1,6 +1,6 @@
 # <img src="brand/ssm-icon.svg" alt="" width="36" height="36"> SSM — SEED Society Manager
 
-An independent community analytics project for the society-development MMO [SEED](https://seed.game/). The v0.4.0 prototype provides finance and society analytics with per-entity report access.
+An independent community analytics project for the society-development MMO [SEED](https://seed.game/). The v0.4.1 prototype provides finance and society analytics with per-entity report access.
 
 ## Install on Windows or Linux
 
@@ -64,7 +64,21 @@ The image builds a dependency-free Rust worker, runs its unit tests, then runs P
 
 ## Updates and data preservation
 
-As the host, open **Updates** in the dashboard, then **Check GitHub**. SSM compares the running `VERSION` to the latest stable GitHub release; if no release exists it checks the official main branch's VERSION (development channel). A newer version offers the matching host installer and exact ref command. Download and launch it locally with the shown `--ref`. Run updates on the host. No Docker socket, privileged helper, credentials or automated code execution is exposed to the dashboard. Only public version metadata leaves the instance; no entity or financial data are sent.
+Sign in as the Host and choose **Updates → Check GitHub**. The dashboard compares the running commit with the current tip of [main](https://github.com/n00bgames/ssm/tree/main), even when VERSION is unchanged. Review the linked commit and choose **Deploy** to confirm. An image built without a revision shows “unknown revision” until the next tracked deployment. Checking alone never starts an update.
+
+### Enable dashboard deployments
+
+On the Docker host, use Python 3.11+ with Git and Docker Compose available. From the trusted SSM installation directory, start one instance of the helper under the account that manages Docker.
+
+```sh
+python host_update.py --watch
+```
+
+Keep it running or launch it at sign-in. It waits for a Host request through Docker Compose exec. It opens no network port and the web container has no Docker socket or Git credentials. Stop the helper to disable dashboard deployments. For a one-time terminal deployment, use `python host_update.py --deploy` with SSM running. The original installers remain available for manual installs and tagged releases.
+
+The helper trusts the official main branch to supply application and deployment code. Use a dedicated, clean installation checkout with the official HTTPS origin and the same Compose project and data volume as the running service. Keep write access to the checkout restricted. The helper independently fetches main, verifies the selected commit and only fast-forwards from main or an installer-created detached checkout. A changed target requires a fresh check. Local edits and divergent history block deployment.
+
+SSM builds and tests the image while the previous container runs, backs up SQLite under `/data/backups`, then restarts just the SSM service. A failed health or revision check triggers an attempt to restore the previous image. The checkout stays at the fetched revision. Database migrations are not reversed. Check `private/updater.log` on the host for helper errors. Restart the helper after updates to its own code.
 
 The installer backs up the running database using SQLite's consistent backup API into `/data/backups`, then checks out/builds the target release. The old running service is not replaced unless build/tests pass. If the new service fails health, the installer attempts an application-only rollback; it does not silently restore a database or undo schema changes. Backups remain private in the volume. For stopped deployments, make a separate backup before updates. Always keep an offline backup for important data. Main branch updates are not pinned release artifacts; tags are recommended once published.
 

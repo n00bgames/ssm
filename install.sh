@@ -43,6 +43,7 @@ if [[ -n "$previous" && -n "$("${compose[@]}" ps --status running -q seed)" ]]; 
   "${compose[@]}" exec -T seed python -c 'import sqlite3,pathlib,datetime; p=pathlib.Path("/data/backups"); p.mkdir(exist_ok=True); src=sqlite3.connect("/data/seed.sqlite3"); dst=sqlite3.connect(p/("pre-update-"+datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")+".sqlite3")); src.backup(dst); dst.close(); src.close()'
 fi
 git checkout --detach "$target"
+export SSM_REVISION="$target"
 echo "Building SSM from $ref ($target)..."
 if ! "${compose[@]}" build; then
   [[ -z "$previous" ]] || git checkout --detach "$previous"
@@ -53,6 +54,7 @@ if ! "${compose[@]}" up -d --wait --wait-timeout 180; then
   if [[ -n "$previous" ]]; then
     echo 'Attempting to restore previous application source/image (database backup retained).'
     git checkout --detach "$previous"
+    export SSM_REVISION="$previous"
     "${compose[@]}" build && "${compose[@]}" up -d --wait --wait-timeout 180 || echo 'Rollback needs manual attention.' >&2
   fi
   exit 1
