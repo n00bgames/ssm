@@ -20,6 +20,7 @@ header{overflow:hidden;position:relative;background:var(--header);border-bottom:
 .masthead,main{max-width:1500px;margin:auto;padding:24px 4vw 64px}
 .masthead{position:relative;display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:18px}
 h1,h2,h3{margin:0;line-height:1.2}
+h1 a{display:block}
 h1 img{display:block;width:226px;height:auto;max-width:100%}
 h2{font-size:20px;margin-bottom:17px;letter-spacing:-.45px}
 h3{font-size:15px;margin-bottom:12px}
@@ -115,7 +116,7 @@ a{color:var(--sun);text-underline-offset:3px}
     <use href="#slope" transform="translate(24 48)"/><use href="#slope" transform="translate(36 72)"/>
   </svg>
   <div class="masthead">
-    <h1><img src="/brand/ssm.svg" alt="SSM — SEED Society Manager" width="1284" height="384"></h1>
+    <h1><a href="/" aria-label="SSM home"><img src="/brand/ssm.svg" alt="SSM — SEED Society Manager" width="1284" height="384"></a></h1>
     <div class="utility">
       <small id="version">SSM</small>
       <button class="hidden" id="updateToggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 8a9 9 0 0 1 17 2M3 14a9 9 0 0 0 17 2"/></svg>Updates</button>
@@ -174,9 +175,18 @@ a{color:var(--sun);text-underline-offset:3px}
   <div id="savedRules" class="tablewrap"></div>
 </section>
 <section class="panel hidden" id="updatePanel"><h2>Software updates</h2>
-<div class="row"><button class="primary" id="checkUpdate">Check GitHub</button><a href="https://github.com/n00bgames/ssm" target="_blank" rel="noopener noreferrer">Repository</a><a id="releaseLink" class="hidden" target="_blank" rel="noopener noreferrer">View available version</a></div>
-<p id="updateStatus" class="message muted" role="status">Check for a newer SSM version.</p>
-<div id="updateActions" class="hidden"><p>Download and run the updater on the host. The installer builds and tests the new version, backs up your running SQLite database, checks service health, and attempts application rollback if startup fails. No Docker daemon permissions are granted to this dashboard.</p><div class="row"><a href="/download/install.bat" download>Windows installer (.bat)</a><a href="/download/install.sh" download>Linux installer (.sh)</a></div><pre id="updateCommand" class="message"></pre></div>
+<div class="row"><button class="primary" id="checkUpdate">Check GitHub</button><a href="https://github.com/n00bgames/ssm" target="_blank" rel="noopener noreferrer">Repository</a><a id="releaseLink" class="hidden" target="_blank" rel="noopener noreferrer">Review commit</a></div>
+<p id="updateStatus" class="message muted" role="status">Check the latest source on GitHub main, including commits with the same version number.</p>
+<p id="deploymentStatus" class="message" role="status"></p>
+<small id="helperStatus"></small>
+<div id="updateActions" class="hidden">
+  <p>The host builds and tests the selected commit, backs up the database and restarts SSM. If startup fails, it attempts to restore the previous application image.</p>
+  <div class="row">
+    <button id="deployUpdate" class="primary" disabled>Deploy main</button>
+    <a href="/download/install.bat" download>Windows installer</a>
+    <a href="/download/install.sh" download>Linux installer</a>
+  </div>
+</div>
 </section>
 <section class="panel hidden" id="importPanel"><h2>Import game exports</h2>
 <label class="hidden" id="postField">Upload to<select id="postTarget"></select></label>
@@ -388,6 +398,75 @@ start().catch(problem);
 const localHost=['127.0.0.1','localhost','[::1]'].includes(location.hostname);
 
 api('/api/version').then(v=>$('version').textContent='v'+v.current+' · '+(localHost?'Local server':'Shared server')).catch(()=>{});
-$('updateToggle').onclick=()=>{$('updatePanel').classList.toggle('hidden')};
-$('checkUpdate').onclick=async()=>{let btn=$('checkUpdate');btn.disabled=true;$('updateStatus').textContent='Checking GitHub…';$('updateActions').classList.add('hidden');$('releaseLink').classList.add('hidden');try{let d=await api('/api/update');if(d.status!=='ok'){$('updateStatus').textContent=d.message;return}let label=d.channel==='development'?'development branch':'stable release';$('updateStatus').textContent=d.available?'SSM v'+d.latest+' is available ('+label+'). Installed: v'+d.current+'.':'SSM v'+d.current+' is up to date ('+label+').';if(d.available){$('releaseLink').href=d.url;$('releaseLink').classList.remove('hidden');$('updateActions').classList.remove('hidden');$('updateCommand').textContent='Windows: install.bat --ref '+d.ref+'\nLinux: bash install.sh --ref '+d.ref}}catch(e){$('updateStatus').textContent=e.message}finally{btn.disabled=false}};
+const stages={
+  queued:'Waiting for the host updater…',fetching:'Fetching the approved GitHub commit…',
+  building:'Building SSM and running tests…',backup:'Backing up and checking the database…',
+  starting:'Restarting SSM and verifying health…',success:'Deployment complete.',
+  failed:'Deployment failed. Check private/updater.log on the host.',
+  dirty:'The host checkout has local changes or is on another branch. Resolve them before updating.',
+  changed:'GitHub main changed. Check again to review the new commit.',
+  rollback:'Startup failed. The previous application image was restored.',
+  rollback_failed:'Automatic recovery failed. Check Docker and private/updater.log on the host.',
+  interrupted:'The previous update stopped reporting progress. Check the host before retrying.'
+};
+let updateTimer, candidate, deploying, retries=0;
+function displayDeployment(d){
+  clearTimeout(updateTimer);
+  retries=0;
+  $('checkUpdate').disabled=d.active;
+  $('deploymentStatus').textContent=(stages[d.stage]||'')+(d.target?'  '+d.target.slice(0,8):'');
+  $('helperStatus').textContent=d.active?'':(d.online?'Host updater connected.':'Host updater offline. Start host_update.py --watch on the Docker host.');
+  if(d.active){
+    show('updateActions',false);
+    $('updateStatus').textContent='';
+    updateTimer=setTimeout(pollDeployment,3000);
+  }
+}
+async function pollDeployment(){
+  try{
+    const d=await api('/api/deployment/status');
+    displayDeployment(d);
+    if(!d.active&&d.stage==='success'&&d.revision===d.target){
+      if(deploying===d.target)location.replace('/');
+      else $('deploymentStatus').textContent='Running '+d.revision.slice(0,8)+'.';
+    }
+  }catch(e){
+    $('deploymentStatus').textContent='Waiting for SSM to reconnect…';
+    if(++retries<50)updateTimer=setTimeout(pollDeployment,3000);
+    else{$('deploymentStatus').textContent='Unable to reconnect. Check the host.';$('checkUpdate').disabled=false}
+  }
+}
+$('updateToggle').onclick=()=>{
+  const panel=$('updatePanel');
+  panel.classList.toggle('hidden');
+  if(!panel.classList.contains('hidden'))pollDeployment();
+};
+$('checkUpdate').onclick=async()=>{
+  $('checkUpdate').disabled=true;
+  $('updateStatus').textContent='Checking GitHub main…';
+  show('updateActions',false);show('releaseLink',false);
+  try{
+    const d=await api('/api/deployment');
+    displayDeployment(d);
+    if(d.active)return;
+    candidate=d.latest;
+    $('releaseLink').href=d.url;
+    $('releaseLink').textContent='Review commit '+d.latest.slice(0,8);
+    show('releaseLink',true);
+    const running=d.revision?d.revision.slice(0,8):'unknown revision';
+    $('updateStatus').textContent='Installed v'+d.current+' ('+running+'). '+(d.available?
+      'GitHub main is at '+d.latest.slice(0,8)+'.':'You are running the latest commit on main.');
+    show('updateActions',d.available);
+    $('deployUpdate').disabled=!d.online;
+    $('deployUpdate').textContent='Deploy '+d.latest.slice(0,8);
+  }catch(e){$('updateStatus').textContent=e.message;$('checkUpdate').disabled=false}
+};
+$('deployUpdate').onclick=async()=>{
+  const target=candidate;
+  if(!target||!confirm('Deploy GitHub main at '+target.slice(0,8)+'? SSM will briefly restart after tests and backup.'))return;
+  $('deployUpdate').disabled=true;$('checkUpdate').disabled=true;
+  try{const job=await post('/api/deployment',{target});deploying=target;displayDeployment(job)}
+  catch(e){$('updateStatus').textContent=e.message;$('checkUpdate').disabled=false}
+};
+
 </script></body></html>

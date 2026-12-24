@@ -64,6 +64,7 @@ echo Creating consistent SQLite backup inside persistent volume...
 docker compose -p ssm exec -T seed python -c "import sqlite3,pathlib,datetime; p=pathlib.Path('/data/backups'); p.mkdir(exist_ok=True); src=sqlite3.connect('/data/seed.sqlite3'); dst=sqlite3.connect(p/('pre-update-'+datetime.datetime.now(datetime.timezone.utc).strftime('%%Y%%m%%dT%%H%%M%%S%%fZ')+'.sqlite3')); src.backup(dst); dst.close(); src.close()" || goto fail
 :checkout
 git checkout --detach "%TARGET%" || goto fail
+set "SSM_REVISION=%TARGET%"
 echo Building SSM...
 docker compose -p ssm build || goto buildfailed
 docker compose -p ssm up -d --wait --wait-timeout 180 || goto rollback
@@ -80,6 +81,7 @@ echo New container failed health checks.
 if not defined PREVIOUS goto fail
 echo Attempting prior application rebuild. Database backup retained.
 git checkout --detach "%PREVIOUS%" || goto fail
+set "SSM_REVISION=%PREVIOUS%"
 docker compose -p ssm build && docker compose -p ssm up -d --wait --wait-timeout 180
 goto fail
 :usage

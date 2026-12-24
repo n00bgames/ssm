@@ -22,6 +22,7 @@
 
 !VERSION
 !ssm_update.py
+!ssm_deploy.py
 !install.sh
 !install.bat
 !test_ssm_update.py

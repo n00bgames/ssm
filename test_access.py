@@ -7,8 +7,10 @@ import secrets
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 import ssm_auth as auth
+import ssm_deploy as deploy
 from seed_analytics import connect, import_zip
 from seed_web import make_server
 from test_seed_analytics import finance
@@ -81,6 +83,42 @@ class AccessTests(unittest.TestCase):
                 auth.setup_host(db, "Other", self.password)
             auth.setup_host(db, "Owner", secrets.token_urlsafe(24), reset=True)
         self.request("/api/entities", self.host, status=401)
+
+    def test_logo_home_links(self):
+        self.assertIn(b'href="/" aria-label="SSM home"><img src="/brand/ssm.svg"', self.request("/"))
+        self.create()
+        self.assertIn(b'href="/" aria-label="SSM home"><img src="/brand/ssm.svg"', self.request("/", self.host))
+
+    @patch.object(deploy, "latest", return_value="a"*40)
+    @patch.object(deploy, "REVISION", "b"*40)
+    def test_deployment_is_host_only_pinned_and_single_use(self, latest):
+        self.create()
+        url = "/api/deployment"
+        body = {"target": "a"*40}
+        self.request(url, body=body, status=401)
+        self.request(url, self.user, status=403)
+        self.request(url+"/status", self.user, status=403)
+        self.request(url, self.user, body, 403)
+        self.request(url, self.host, body, 403, Origin="https://unrelated.invalid")
+        latest.assert_not_called()
+        details = self.request(url, self.host)
+        self.assertTrue(details["available"])
+        self.assertFalse(details["online"])
+        self.request(url, self.host, body, 400)
+        with closing(connect(self.path)) as db:
+            with db:
+                db.execute("UPDATE deployment SET heartbeat=unixepoch()")
+            self.request(url, self.host, {"target": "main"}, 400)
+            self.request(url, self.host, {"target": "c"*40}, 400)
+            self.assertEqual(self.request(url, self.host, body, 202)["stage"], "queued")
+            self.request(url, self.host, body, 400)
+            self.assertEqual(deploy.claim(db), body["target"])
+            self.assertIsNone(deploy.claim(db))
+            deploy.report(db, body["target"], "success")
+            self.assertFalse(self.request(url+"/status", self.host)["active"])
+            latest.return_value = "b"*40
+            self.assertFalse(self.request(url, self.host)["available"])
+            self.request(url, self.host, {"target": "b"*40}, 400)
 
     def test_view_scope_and_overrides(self):
         self.create()
