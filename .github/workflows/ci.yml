@@ -1,0 +1,31 @@
+name: SSM build and smoke test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    env:
+      SSM_DATA_VOLUME: ssm-ci-data
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate shell installer and Compose
+        run: |
+          bash -n install.sh
+          docker compose config --quiet
+      - name: Build native core and run tests
+        run: docker compose build
+      - name: Start and verify SSM
+        run: |
+          docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:8765/health | python -c 'import json,sys; d=json.load(sys.stdin); assert d["core"]=="rust" and d["status"]=="ok"'
+          curl -fsS http://127.0.0.1:8765/api/version
+      - name: Container logs
+        if: always()
+        run: docker compose logs
+      - name: Clean up isolated CI volume
+        if: always()
+        run: docker compose down -v

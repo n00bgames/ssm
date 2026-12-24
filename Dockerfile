@@ -1,0 +1,25 @@
+# Native computational core: no network Cargo dependencies.
+FROM rust:1.85.1-bookworm AS rust-build
+WORKDIR /build
+COPY rust-core/Cargo.toml rust-core/Cargo.lock ./
+COPY rust-core/src ./src
+RUN cargo test --locked --offline && cargo build --release --locked --offline
+
+# The web adapter and SQLite store remain lightweight Python.
+FROM python:3.12-slim-bookworm AS runtime
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    SEED_REQUIRE_RUST=1 SEED_CORE_BIN=/usr/local/bin/seed-core
+WORKDIR /app
+LABEL org.opencontainers.image.title="SEED Society Manager" org.opencontainers.image.source="https://github.com/n00bgames/ssm"
+COPY --from=rust-build /build/target/release/seed-core /usr/local/bin/seed-core
+COPY seed_analytics.py seed_native.py seed_web.py dashboard.html ssm_update.py VERSION install.sh install.bat test_seed_analytics.py test_seed_native.py test_ssm_update.py ./
+# Runs application regression tests through the real Rust binary; any missing
+# or incompatible worker fails the image build rather than falling back.
+RUN python -m unittest -v && groupadd --gid 10001 seed && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin seed \
+    && mkdir -p /data && chown 10001:10001 /data
+USER 10001:10001
+EXPOSE 8765
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["python", "-c", "import urllib.request,json; r=json.load(urllib.request.urlopen('http://127.0.0.1:8765/health',timeout=3)); assert r['status']=='ok' and r['core']=='rust'"]
+ENTRYPOINT ["python", "seed_analytics.py", "--db", "/data/seed.sqlite3"]
+CMD ["serve", "--host", "0.0.0.0", "--port", "8765"]

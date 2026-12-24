@@ -1,0 +1,15 @@
+[package]
+name = "seed-core"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[[bin]]
+name = "seed-core"
+path = "src/main.rs"
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 1

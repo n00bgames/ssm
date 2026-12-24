@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.zip
+.env
+.env.*
+private/
+upload/
+rust-core/target/
+# Maintainer-only working notes contain private example-report details.
+HANDOFF.md
+EXPORT_FORMATS.md
+AGENTS.md
