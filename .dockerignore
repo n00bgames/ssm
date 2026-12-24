@@ -4,6 +4,11 @@
 !seed_native.py
 !seed_web.py
 !dashboard.html
+!ssm_profiles.py
+!ssm_showcase.py
+!sections.js
+!sections.css
+!requirements.txt
 !login.html
 !setup_host.py
 !ssm_auth.py

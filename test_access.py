@@ -1,5 +1,6 @@
 """Black-box access checks with temporary accounts and synthetic reports."""
 from contextlib import closing
+import base64
 from http.client import HTTPConnection
 import json
 from pathlib import Path
@@ -13,7 +14,7 @@ import ssm_auth as auth
 import ssm_deploy as deploy
 from seed_analytics import connect, import_zip
 from seed_web import make_server
-from test_seed_analytics import finance
+from test_seed_analytics import STATISTICS, archive, finance, later
 
 
 class AccessTests(unittest.TestCase):
@@ -65,6 +66,105 @@ class AccessTests(unittest.TestCase):
     def rule(self, subject, kind, settings, name="Oak", status=200):
         return self.request("/api/admin/rules", self.host, {"subject": subject, "kind": kind,
                             "entity": name, "settings": settings}, status)
+
+    def test_private_seedlings_and_pictures(self):
+        self.create()
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        raw = base64.b64decode(png)
+        self.request("/api/profiles", status=401)
+        path = "/api/picture?type=avatar"
+        self.request(path, self.user, b"<svg/>", 400)
+        self.request(path, self.user, raw)
+        self.assertTrue(self.request(path, self.user).startswith(b"\x89PNG"))
+        self.request(path, self.host, status=404)
+        self.request("/api/picture/remove?type=avatar", self.user, {})
+        self.request(path, self.user, status=404)
+        logo = "/api/picture?type=society&entity=Oak"
+        self.rule("role:citizen", "business", {"society.logo": "allow"}, status=400)
+        self.rule("role:citizen", "society", {"reports.post": "allow"})
+        self.request(logo, self.user, raw, 403)
+        self.rule("role:citizen", "society", {"society.logo": "allow"})
+        self.request(logo, self.user, raw)
+        self.request(logo, status=401)
+        self.assertTrue(self.request(logo, self.host).startswith(b"\x89PNG"))
+        payload = {"name": "Sprout", "age": 25, "stage": "Adult", "jobs": [{"job": "Baker"}],
+                   "perks": [{"perk": "Speed"}], "skills": [{"skill": "Cooking", "level": "5"}],
+                   "preferences": [{"preference": "Pie"}], "relationships": [{"name": "Bud"}],
+                   "schedules": [{"activity": "Work", "day": "Daily", "start": "8", "end": "16"}]}
+        for invalid in ({"age": -1}, {"name": ""}, {"jobs": [{}]}, {"id": 3}, {"skills": "bad"}):
+            self.request("/api/seedlings", self.user, {"profile": payload | invalid}, 400)
+        sid = self.request("/api/seedlings", self.user, {"profile": payload, "portrait": png})["id"]
+        url = f"/api/picture?type=seedling&id={sid}"
+        self.request(url, self.host, status=404)
+        self.assertEqual(self.request("/api/profiles", self.host)["seedlings"], [])
+        data = {"id": sid, "profile": payload | {"name": "New sprout"}}
+        self.request("/api/seedlings", self.host, data, 404)
+        self.request("/api/seedlings/delete", self.host, data, 404)
+        self.request("/api/seedlings", self.user, data)
+        self.request(url, self.user)
+        record = self.request("/api/profiles", self.user)["seedlings"][0]
+        self.assertEqual(record["profile"]["name"], "New sprout")
+        self.assertEqual(record["profile"]["schedules"], payload["schedules"])
+        self.request("/api/seedlings", self.user, data | {"portrait": None})
+        self.request(url, self.user, status=404)
+        self.request("/api/seedlings/delete", self.user, data)
+        self.assertEqual(self.request("/api/profiles", self.user)["seedlings"], [])
+
+    def test_owner_and_seedling_links_are_separate_from_reports(self):
+        self.create()
+        admin = "/api/admin/owners"
+        owner = {"entity": "Oak", "owner": self.uid}
+        assign = {"entity": "Oak", "society": "Oak"}
+        data = {"profile": {"name": "Leaf", "businesses": [{"business": "Oak", "role": "Manager"}]}}
+        self.request(admin, self.user, status=403)
+        self.request(admin, self.user, owner, 403)
+        self.request("/api/seedlings", self.user, data, 400)
+        self.request("/api/business/society", self.user, assign, 403)
+        self.request(admin, self.host, owner)
+        self.request("/api/business/society", self.user, assign, 400)
+        self.rule("role:citizen", "society", {"society.link": "allow"})
+        self.request("/api/business/society", self.user, assign)
+        data["id"] = self.request("/api/seedlings", self.user, data)["id"]
+        business = self.request("/api/profiles", self.user)["businesses"][0]
+        self.assertTrue(business["mine"])
+        self.assertEqual(business["society"], "Oak")
+        self.assertEqual(self.request("/api/entities", self.user), [])
+        self.request("/api/analytics?entity=Oak&kind=business", self.user, status=403)
+        self.request(admin, self.host, owner | {"owner": None})
+        self.request("/api/business/society", self.user, assign, 403)
+        self.request("/api/seedlings", self.user, data)
+        self.assertEqual(self.request("/api/profiles", self.user)["businesses"], [])
+
+    def test_showcase_only_exposes_selected_numeric_values(self):
+        self.create()
+        path = "/api/admin/showcase"
+        data = {"entity": "Oak", "kind": "business", "metrics": ["income"]}
+        self.assertEqual(self.request("/api/showcase"), {})
+        self.request(path, status=401)
+        self.request(path, self.user, status=403)
+        self.request(path, self.user, data, 403)
+        self.assertEqual(len(self.request(path, self.host)["choices"]), 2)
+        for key in ("filename", "sender", "PopulationCount"):
+            self.request(path, self.host, data | {"metrics": [key]}, 400)
+        self.request(path, self.host, data)
+        expected = data | {"metrics": [{"label": "Total income", "value": 10}]}
+        self.assertEqual(self.request("/api/showcase?kind=society&metrics=balance"), expected)
+        self.request("/api/import?entity=Oak&kind=business&filename=next-day101.zip", self.host, later(101, 100))
+        # The later report revises the previous terminal hour and includes a tax payment.
+        expected["metrics"][0]["value"] = 13
+        self.assertEqual(self.request("/api/showcase"), expected)
+        tables = {k: [] for k in STATISTICS}
+        tables["stats"] = [(2400, 100, 1, .5, 1, .4, 1, 2, 10, 5, "", "", 1, 2, 3)]
+        self.request("/api/import?entity=Oak&kind=society&filename=stats-day100.zip", self.host, archive(tables))
+        society = data | {"kind": "society", "metrics": ["balance", "PopulationCount"]}
+        self.request(path, self.host, society)
+        other = society | {"metrics": [{"label": "Latest balance", "value": 110},
+                                        {"label": "Population", "value": 5}]}
+        self.assertIn(self.request("/api/showcase"), (expected, other))
+        self.request(path, self.host, data | {"metrics": []})
+        self.assertEqual(self.request("/api/showcase"), other)
+        self.request(path, self.host, society | {"metrics": []})
+        self.assertEqual(self.request("/api/showcase"), {})
 
     def test_setup_locked_and_host_recovery(self):
         self.assertFalse(self.request("/api/session")["ready"])

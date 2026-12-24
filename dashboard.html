@@ -101,7 +101,7 @@ a{color:var(--sun);text-underline-offset:3px}
 #savedRules button{min-height:32px;padding:4px 12px}
 #effective{font-size:13px}
 @media(max-width:760px){#accountBar strong{width:100%}#accountBar{gap:8px}}
-</style></head><body>
+</style><link rel="stylesheet" href="/sections.css"></head><body>
 <header>
   <svg class="contours" viewBox="0 0 800 110" preserveAspectRatio="none" fill="none" stroke="currentColor" aria-hidden="true">
     <defs>
@@ -119,18 +119,30 @@ a{color:var(--sun);text-underline-offset:3px}
     <h1><a href="/" aria-label="SSM home"><img src="/brand/ssm.svg" alt="SSM — SEED Society Manager" width="1284" height="384"></a></h1>
     <div class="utility">
       <small id="version">SSM</small>
-      <button class="hidden" id="updateToggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 8a9 9 0 0 1 17 2M3 14a9 9 0 0 0 17 2"/></svg>Updates</button>
+      <div id="accountBar" class="row hidden">
+        <a href="#user" id="identityLink"><span id="mini"></span><strong id="signedIn"></strong></a>
+        <button id="logout">Sign out</button>
+      </div>
     </div>
   </div>
+  <nav aria-label="Main" id="sections">
+    <a href="#dashboard">Dashboard</a><a href="#societies">Societies</a>
+    <a href="#businesses">Businesses</a><a href="#seedlings">Seedlings</a>
+    <a href="#user">User</a><a href="#settings">Settings</a>
+  </nav>
 </header>
 <main>
-<div id="accountBar" class="row hidden">
-  <strong id="signedIn"></strong>
-  <button id="adminToggle" class="hidden">Manage access</button>
-  <button id="passwordToggle">Change password</button>
-  <button id="logout">Sign out</button>
-</div>
 <p id="problem" class="bad" role="alert"></p>
+<section id="dashboard" hidden></section>
+<section id="seedlings" hidden></section>
+<section id="user" hidden></section>
+<section id="settings" hidden>
+<h2>Settings</h2>
+<div class="row actions">
+  <button id="passwordToggle">Change password</button>
+  <button id="adminToggle" class="hidden">Manage access</button>
+      <button class="hidden" id="updateToggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 8a9 9 0 0 1 17 2M3 14a9 9 0 0 0 17 2"/></svg>Updates</button>
+</div>
 <section id="passwordPanel" class="panel hidden">
   <h2>Change password</h2>
   <form id="passwordForm" class="row" method="post">
@@ -188,16 +200,27 @@ a{color:var(--sun);text-underline-offset:3px}
   </div>
 </div>
 </section>
+<section class="panel" id="showcasePanel" hidden>
+  <h2>Login showcase</h2>
+  <p class="muted">Each visit shows one randomly chosen business or society below the sign-in form. Its name and checked values are public. Totals cover all imported history and update with new reports.</p>
+  <div id="showcaseChoices"></div>
+</section>
+</section>
+<section id="directory" hidden>
+<div id="directoryTop"></div>
 <section class="panel hidden" id="importPanel"><h2>Import game exports</h2>
 <label class="hidden" id="postField">Upload to<select id="postTarget"></select></label>
-<div class="row"><label class="grow" id="nameField">Entity name<input id="entityName" placeholder="Society or business name"></label><label id="kindField">Entity type<select id="kind"><option value="society">Society</option><option value="business">Business</option></select></label><label class="grow">Finance or statistics ZIPs<input id="files" type="file" accept=".zip" multiple></label><button class="primary" id="import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>Import reports</button></div>
+<div class="row"><label class="grow" id="nameField">Entity name<input id="entityName" maxlength="256" list="importNames" placeholder="Society or business name"><datalist id="importNames"></datalist></label><label id="kindField">Entity type<select id="kind"><option value="society">Society</option><option value="business">Business</option></select></label><label class="grow">Finance or statistics ZIPs<input id="files" type="file" accept=".zip" multiple></label><button class="primary" id="import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>Import reports</button></div>
 <p id="notice" class="message muted" role="status">Choose the same entity name and type for overlapping reports.</p></section>
 <div id="reports" class="hidden">
 <section class="panel" id="rangePanel"><div class="row range"><label class="grow">Entity<select id="entity"></select></label><label>From sim day (tau)<input id="start" type="number" min="0" placeholder="All history"></label><label>Through sim day (tau)<input id="end" type="number" min="0" placeholder="All history"></label><button id="apply">Apply range</button><button id="reset">All history</button></div></section>
 <div id="empty" class="panel">Import a report to begin exploring your history.</div>
 <div id="analysis" class="hidden"><div class="tabs" id="tabs"></div><div id="content"></div></div>
 </div>
-</main><script>
+</section>
+</main>
+<dialog id="editor" aria-labelledby="editorTitle"></dialog>
+<script>
 const $=id=>document.getElementById(id), fmt=n=>n==null?'—':typeof n==='number'?Intl.NumberFormat('en-US',{maximumFractionDigits:3}).format(n):String(n);
 const state={entities:[],data:null,tab:'Overview',offset:0};
 const tabs=['Overview','Finances','Population & economy','Workforce & needs','Resources','Raw data','Import history'];
@@ -267,6 +290,7 @@ function editRules(){
   const account=admin.accounts.find(a=>subject==='user:'+a.id);
   $('rights').replaceChildren();
   for(const [key,label] of Object.entries(admin.capabilities)){
+    if(key.startsWith('society.') && $('targetKind').value!=='society')continue;
     const current=matchingRule(subject,key);
     const inherited=account&&matchingRule('role:'+account.role,key)?.allowed;
     const field=el('label',label), pick=el('select');
@@ -358,19 +382,6 @@ $('permissionForm').onsubmit=async event=>{
     $('ruleResult').textContent='Permissions saved.';
   }catch(e){$('ruleResult').textContent=e.message}
 };
-async function start(){
-  session=await api('/api/session');
-  if(!session.user)return location.replace('/');
-  const host=session.user.role==='host';
-  $('signedIn').textContent=session.user.username+' · '+labelFor(session.user.role);
-  show('accountBar',true);show('adminToggle',host);show('updateToggle',host);
-  show('importPanel',host||session.postTargets.length>0);
-  show('nameField',host);show('kindField',host);show('postField',!host);
-  for(const [index,target] of session.postTargets.entries())
-    option($('postTarget'),index,target.entity+' · '+target.kind);
-  show('reports',true);
-  await loadEntities();
-}
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 function panel(title,child){let p=el('section',undefined,'panel');p.append(el('h2',title),child);return p}
 function table(rows){let w=el('div',undefined,'tablewrap');if(!rows.length){w.append(el('p','No records in this range.','muted'));return w}let keys=Object.keys(rows[0]).filter(k=>!['entity','entity_kind','report_id','ordinal'].includes(k));let t=el('table'),head=el('thead'),body=el('tbody'),r=el('tr');let direction=1;
@@ -389,12 +400,10 @@ if(state.tab==='Import history')target.append(panel('Source reports and provenan
 if(state.tab==='Raw data')raw(target)
 }
 function raw(target){let p=el('section',undefined,'panel'),row=el('div',undefined,'row'),select=el('select'),search=el('input'),prev=el('button','Previous'),next=el('button','Next'),download=el('button','Export CSV'),slot=el('div'),status=el('p','','muted');Object.entries(fields).forEach(([k,v])=>{let opt=el('option',v);opt.value=k;select.append(opt)});select.value=state.rawTable||'transactions';search.placeholder='Filter text columns';search.value=state.rawQuery||'';row.append(select,search,prev,next,download);p.append(el('h2','Historical records'),row,status,slot);target.append(p);async function read(){state.rawTable=select.value;state.rawQuery=search.value;try{let a=await api('/api/rows?'+params({table:select.value,q:search.value,offset:state.offset,limit:200}));slot.replaceChildren(table(a));status.textContent=a.length?'Rows '+(state.offset+1)+'–'+(state.offset+a.length)+' (200 per page)':'No records';prev.disabled=state.offset===0;next.disabled=a.length<200}catch(e){status.textContent=e.message}}select.onchange=()=>{state.offset=0;read()};search.onchange=()=>{state.offset=0;read()};prev.onclick=()=>{state.offset=Math.max(0,state.offset-200);read()};next.onclick=()=>{state.offset+=200;read()};download.onclick=()=>location.href='/api/export?'+params({table:select.value,q:search.value});read()}
-async function loadEntities(prefer,kind){state.entities=await api('/api/entities');$('entity').replaceChildren();state.entities.forEach((e,i)=>{let o=el('option',e.entity+' · '+e.entity_kind);o.value=i;$('entity').append(o)});let match=state.entities.findIndex(e=>e.entity===prefer&&e.entity_kind===kind);if(match>=0)$('entity').value=match;show("rangePanel",state.entities.length>0);await load()}
-async function load(){if(!state.entities.length){$('empty').textContent=session.user.role==='host'?'Import a report to begin exploring your history.':'No reports available to view. Contact the host for access.';$('empty').classList.remove('hidden');$('analysis').classList.add('hidden');return}if($('start').value&&$('end').value&&Number($('start').value)>Number($('end').value)){ $('problem').textContent='From day must not exceed through day.';return}try{$('problem').textContent='';state.data=await api('/api/analytics?'+params());state.offset=0;$('empty').classList.add('hidden');$('analysis').classList.remove('hidden');render()}catch(e){$('analysis').classList.add('hidden');problem(e)}}
+async function load(){const request=++state.request;show('analysis',false);if(!state.entities.length){$('empty').textContent=session.user.role==='host'?'Import a report to begin exploring your history.':'No reports available to view. Contact the host for access.';$('empty').classList.remove('hidden');$('analysis').classList.add('hidden');return}if($('start').value&&$('end').value&&Number($('start').value)>Number($('end').value)){ $('problem').textContent='From day must not exceed through day.';return}try{$('problem').textContent='';const result=await api('/api/analytics?'+params());if(request!==state.request)return;state.data=result;state.offset=0;$('empty').classList.add('hidden');$('analysis').classList.remove('hidden');render()}catch(e){if(request!==state.request)return;$('analysis').classList.add('hidden');problem(e)}}
 for(let t of tabs){let b=el('button',t);b.onclick=()=>{state.tab=t;render()};$('tabs').append(b)}
 $('entity').onchange=load;$('apply').onclick=load;$('reset').onclick=()=>{$('start').value='';$('end').value='';load()};
-$('import').onclick=async()=>{let fs=$('files').files;const {entity:name,kind}=session.user.role==='host'?{entity:$('entityName').value.trim(),kind:$('kind').value}:session.postTargets[Number($('postTarget').value)];if(!name||!fs.length){$('notice').textContent='Enter the entity name and select one or more files.';return}$('import').disabled=true;let results=[];for(let f of fs){try{let r=await api('/api/import?'+new URLSearchParams({entity:name,kind,filename:f.name}),{method:'POST',body:f});results.push(f.name+': '+r.status+(r.warnings?.length?' — '+r.warnings.join('; '):''))}catch(e){results.push(f.name+': '+e.message)}$('notice').textContent=results.join('\n')}$('import').disabled=false;await loadEntities(name,kind)};
-start().catch(problem);
+$('import').onclick=async()=>{let fs=[...$('files').files];const {entity:name,kind}=session.user.role==='host'?{entity:$('entityName').value.trim(),kind:$('kind').value}:session.postTargets[Number($('postTarget').value)];if(!name||!fs.length){$('notice').textContent='Enter the entity name and select one or more files.';return}$('import').disabled=true;let results=[];for(let f of fs){try{let r=await api('/api/import?'+new URLSearchParams({entity:name,kind,filename:f.name}),{method:'POST',body:f});results.push(f.name+': '+r.status+(r.warnings?.length?' — '+r.warnings.join('; '):''))}catch(e){results.push(f.name+': '+e.message)}$('notice').textContent=results.join('\n')}$('import').disabled=false;refresh(name,kind).catch(problem)};
 const localHost=['127.0.0.1','localhost','[::1]'].includes(location.hostname);
 
 api('/api/version').then(v=>$('version').textContent='v'+v.current+' · '+(localHost?'Local server':'Shared server')).catch(()=>{});
@@ -469,4 +478,4 @@ $('deployUpdate').onclick=async()=>{
   catch(e){$('updateStatus').textContent=e.message;$('checkUpdate').disabled=false}
 };
 
-</script></body></html>
+</script><script src="/sections.js"></script></body></html>

@@ -1,0 +1,250 @@
+"""Account-owned Seedlings, portraits and permission-scoped society logos."""
+import base64
+import io
+import json
+import math
+import threading
+
+from PIL import Image, ImageOps
+
+import ssm_auth as auth
+
+MAX_IMAGE = 5 * 1024 * 1024
+MAX_PROFILE = 128 * 1024
+IMAGE_SLOTS = threading.BoundedSemaphore(2)
+GROUPS = {
+    "skills": ("skill", "level"),
+    "perks": ("perk", "effect"),
+    "preferences": ("preference", "details"),
+    "relationships": ("name", "relationship"),
+    "jobs": ("job", "employer"),
+    "businesses": ("business", "role"),
+    "schedules": ("activity", "day", "start", "end"),
+}
+
+
+def initialize(db):
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS seedlings(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            profile TEXT NOT NULL, portrait BLOB,
+            updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE INDEX IF NOT EXISTS seedlings_owner ON seedlings(owner);
+        CREATE TABLE IF NOT EXISTS avatars(
+            owner INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+            picture BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS society_logos(
+            entity TEXT PRIMARY KEY, picture BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS business_links(
+            entity TEXT PRIMARY KEY, owner INTEGER REFERENCES accounts(id), society TEXT);
+        CREATE TABLE IF NOT EXISTS showcase(
+            entity TEXT NOT NULL, kind TEXT NOT NULL, metrics TEXT NOT NULL,
+            PRIMARY KEY(entity,kind));
+    """)
+
+
+def image(data):
+    if not data or len(data) > MAX_IMAGE:
+        raise ValueError("Choose an image up to 5 MiB.")
+    if not IMAGE_SLOTS.acquire(blocking=False):
+        raise ValueError("Image processing is busy. Try again shortly.")
+    try:
+        with Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as source:
+            if source.width * source.height > 16_000_000 or getattr(source, "is_animated", False):
+                raise ValueError("Choose a single still image up to 16 megapixels.")
+            source.thumbnail((512, 512))
+            pixels = ImageOps.exif_transpose(source).convert("RGBA")
+            pixels.info.clear()
+            output = io.BytesIO()
+            pixels.save(output, format="PNG")
+            return output.getvalue()
+    except (Image.DecompressionBombError, OSError, SyntaxError, OverflowError) as exc:
+        raise ValueError("Choose a valid PNG, JPEG or WebP image.") from exc
+    finally:
+        IMAGE_SLOTS.release()
+
+
+def field(value, limit, required=False):
+    if not isinstance(value, str) or len(value) > limit or "\0" in value:
+        raise ValueError(f"Expected text up to {limit} characters.")
+    text = value.strip()
+    if required and not text:
+        raise ValueError("Fill in the name or remove the empty entry.")
+    return text
+
+
+def validate(profile):
+    if not isinstance(profile, dict) or set(profile) - {"name", "age", "stage", "society", "notes", *GROUPS}:
+        raise ValueError("Unrecognized Seedling fields. Use an exported SSM profile.")
+    age = profile.get("age")
+    if age is not None and (type(age) not in (int, float) or not math.isfinite(age) or age < 0 or age > 1e9):
+        raise ValueError("Age must be a nonnegative number or blank.")
+    clean = {"name": field(profile.get("name", ""), 100, True), "age": age,
+             "stage": field(profile.get("stage", ""), 80),
+             "society": field(profile.get("society", ""), 256),
+             "notes": field(profile.get("notes", ""), 4000)}
+    for group, keys in GROUPS.items():
+        entries = profile.get(group, [])
+        if not isinstance(entries, list) or len(entries) > 200:
+            raise ValueError(f"Use a list of up to 200 entries for {group}.")
+        clean[group] = []
+        for entry in entries:
+            if not isinstance(entry, dict) or set(entry) - set(keys):
+                raise ValueError(f"Invalid {group} entry.")
+            clean[group].append({key: field(entry.get(key, ""), 256, i == 0)
+                                 for i, key in enumerate(keys)})
+    result = json.dumps(clean, ensure_ascii=False, allow_nan=False)
+    if len(result.encode()) > MAX_PROFILE:
+        raise ValueError("Profile exceeds 128 KiB.")
+    return result
+
+
+def save(db, uid, data):
+    profile = validate(data["profile"])
+    sid = data.get("id")
+    picture = None
+    if data.get("portrait") is not None:
+        picture = image(base64.b64decode(data["portrait"], validate=True))
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        previous = set()
+        if sid is not None:
+            row = db.execute("SELECT profile FROM seedlings WHERE owner=? AND id=?", (uid, sid)).fetchone()
+            if not row or type(sid) is not int:
+                raise auth.AuthError("Seedling not found.", 404)
+            previous = {b["business"] for b in json.loads(row[0])["businesses"]}
+        owned = {r[0] for r in db.execute("SELECT entity FROM business_links WHERE owner=?", (uid,))}
+        for entry in json.loads(profile)["businesses"]:
+            if entry["business"] not in owned | previous:
+                raise ValueError("Choose a business linked to your account.")
+        if sid is None:
+            if db.execute("SELECT count(*) FROM seedlings WHERE owner=?", (uid,)).fetchone()[0] >= 100:
+                raise ValueError("The account already has 100 Seedlings.")
+            sid = db.execute("INSERT INTO seedlings(owner,profile,portrait) VALUES(?,?,?)",
+                             (uid, profile, picture)).lastrowid
+        elif type(sid) is not int or not db.execute("""UPDATE seedlings SET profile=?,updated=CURRENT_TIMESTAMP,
+                  portrait=CASE WHEN ? THEN ? ELSE portrait END WHERE id=? AND owner=?""",
+                  (profile, "portrait" in data, picture, sid, uid)).rowcount:
+            raise auth.AuthError("Seedling not found.", 404)
+    return {"id": sid}
+
+
+def delete(db, uid, sid):
+    with db:
+        if type(sid) is not int or not db.execute("DELETE FROM seedlings WHERE id=? AND owner=?",
+                                                 (sid, uid)).rowcount:
+            raise auth.AuthError("Seedling not found.", 404)
+    return {"ok": True}
+
+
+def details(db, user):
+    uid = user["id"]
+    email = db.execute("SELECT email FROM accounts WHERE id=?", (uid,)).fetchone()[0]
+    avatar = bool(db.execute("SELECT 1 FROM avatars WHERE owner=?", (uid,)).fetchone())
+    rows = db.execute("""SELECT id,profile,portrait IS NOT NULL,updated FROM seedlings
+                         WHERE owner=? ORDER BY updated DESC,id DESC""", (uid,))
+    roster = [{"id": sid, "profile": json.loads(text), "portrait": bool(has_image), "updated": stamp}
+              for sid, text, has_image, stamp in rows]
+    rights = auth.permissions(db, user)
+    logos = {r[0] for r in db.execute("SELECT entity FROM society_logos")}
+    names = visible(db, user, "society", rights)
+    societies = [{"name": n, "logo": n in logos, "edit": user["role"] == "host" or
+                  "society.logo" in rights.get((n, "society"), set())} for n in sorted(names, key=str.casefold)]
+    links = {r["entity"]: r for r in db.execute("SELECT * FROM business_links")}
+    mine = {n for n, r in links.items() if r["owner"] == uid}
+    businesses = []
+    for name in sorted(mine | visible(db, user, "business", rights), key=str.casefold):
+        link = links.get(name)
+        association = link["society"] if link else None
+        businesses.append({"name": name, "mine": name in mine,
+                           "edit": name in mine or user["role"] == "host",
+                           "society": association if association in names else None,
+                           "restricted": bool(association and association not in names)})
+    return {"email": email, "avatar": avatar, "seedlings": roster,
+            "societies": societies, "businesses": businesses}
+
+
+def visible(db, user, kind, rights):
+    if user["role"] == "host":
+        return {r["entity"] for r in auth.targets(db) if r["kind"] == kind}
+    return {name for (name, k), caps in rights.items() if k == kind and caps}
+
+
+def owners(db):
+    return {"accounts": [dict(r) for r in db.execute("SELECT id,username,enabled FROM accounts ORDER BY username")],
+            "links": {n: uid for n, uid in db.execute("SELECT entity,owner FROM business_links")}}
+
+
+def set_owner(db, data):
+    name, _ = auth.scope(data["entity"], "business")
+    uid = data["owner"]
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if uid is not None and (type(uid) is not int or not db.execute(
+                "SELECT 1 FROM accounts WHERE enabled AND id=?", (uid,)).fetchone()):
+            raise ValueError("Choose an active account.")
+        db.execute("""INSERT INTO business_links(entity,owner) VALUES(?,?)
+                      ON CONFLICT(entity) DO UPDATE SET owner=excluded.owner""", (name, uid))
+    return {"ok": True}
+
+
+def assign_society(db, user, data):
+    name, _ = auth.scope(data["entity"], "business")
+    target = data["society"]
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if user["role"] != "host" and not db.execute(
+                "SELECT 1 FROM business_links WHERE entity=? AND owner=?", (name, user["id"])).fetchone():
+            raise auth.AuthError()
+        if target is not None and target not in visible(db, user, "society", auth.permissions(db, user)):
+            raise ValueError("Choose an available society.")
+        db.execute("""INSERT INTO business_links(entity,society) VALUES(?,?)
+                      ON CONFLICT(entity) DO UPDATE SET society=excluded.society""", (name, target))
+    return {"ok": True}
+
+
+def society(db, user, name, write=False):
+    key = auth.scope(name, "society")
+    if user["role"] != "host":
+        caps = auth.permissions(db, user).get(key, set())
+        if not caps or (write and "society.logo" not in caps):
+            raise auth.AuthError()
+    return key[0]
+
+
+def read_picture(db, user, params):
+    kind = params["type"]
+    uid = user["id"]
+    if kind == "avatar":
+        row = db.execute("SELECT picture FROM avatars WHERE owner=?", (uid,)).fetchone()
+    elif kind == "seedling":
+        row = db.execute("SELECT portrait FROM seedlings WHERE id=? AND owner=?",
+                         (int(params["id"]), uid)).fetchone()
+    elif kind == "society":
+        name = society(db, user, params["entity"])
+        row = db.execute("SELECT picture FROM society_logos WHERE entity=?", (name,)).fetchone()
+    else:
+        raise ValueError("Unknown picture type.")
+    if not row or not row[0]:
+        raise auth.AuthError("Image not found.", 404)
+    return row[0]
+
+
+def write_picture(db, user, params, payload):
+    kind = params["type"]
+    if kind == "society":
+        key = society(db, user, params["entity"], write=True)
+        table, column = "society_logos", "entity"
+    elif kind == "avatar":
+        key = user["id"]
+        table, column = "avatars", "owner"
+    else:
+        raise ValueError("Use the Seedling editor to update portraits.")
+    with db:
+        if payload is None:
+            db.execute(f"DELETE FROM {table} WHERE {column}=?", (key,))
+        else:
+            picture = image(payload)
+            db.execute(f"INSERT OR REPLACE INTO {table}({column},picture) VALUES(?,?)", (key, picture))
+    return {"ok": True}

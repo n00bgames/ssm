@@ -9,7 +9,8 @@ import threading
 import time
 
 ROLES = ("leader", "parliament", "citizen", "guest")
-CAPABILITIES = {"reports.view": "View reports", "reports.post": "Post reports"}
+CAPABILITIES = {"reports.view": "View reports", "reports.post": "Post reports",
+                "society.logo": "Manage society logo", "society.link": "List society for business assignment"}
 SESSION_SECONDS = 12 * 3600
 _PASSWORD_SLOTS = threading.BoundedSemaphore(2)
 
@@ -211,7 +212,8 @@ def save_rules(db, data):
         raise ValueError("Select permissions.")
     with db:
         for key, value in settings.items():
-            if key not in CAPABILITIES or value not in ("allow", "deny", "inherit"):
+            if (key not in CAPABILITIES or value not in ("allow", "deny", "inherit")
+                    or (key.startswith("society.") and kind != "society")):
                 raise ValueError("Invalid permission.")
             params = (subject, kind, entity, key)
             if value == "inherit":
@@ -241,12 +243,18 @@ def require(db, user, capability, entity, kind):
     return target
 
 
+def targets(db):
+    return [dict(r) for r in db.execute("""SELECT entity,entity_kind AS kind FROM reports
+                UNION SELECT entity,kind FROM access_rules
+                UNION SELECT entity,'society' FROM society_logos
+                UNION SELECT entity,'business' FROM business_links ORDER BY kind,entity""")]
+
+
 def admin_data(db):
     return {
         "roles": ROLES, "capabilities": CAPABILITIES,
         "accounts": [dict(r) for r in db.execute(
             "SELECT id,username,email,role,enabled FROM accounts WHERE role!='host' ORDER BY username")],
         "rules": [dict(r) for r in db.execute("SELECT * FROM access_rules ORDER BY kind,entity,subject")],
-        "targets": [dict(r) for r in db.execute("""SELECT entity,entity_kind AS kind FROM reports
-                    UNION SELECT entity,kind FROM access_rules ORDER BY kind,entity""")]
+        "targets": targets(db)
     }
