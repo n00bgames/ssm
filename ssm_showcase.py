@@ -43,16 +43,17 @@ def aggregate(db, entity, kind):
 
 class Showcase:
     def __init__(self):
-        # Reports are append-only. Recompute once after an import, never cache grants.
+        # Include every source so removing older imports or reusing IDs expires the total.
         self.cache = {}
         self.lock = threading.Lock()
 
     def values(self, db, entity, kind):
         target = (entity, kind)
         with self.lock:
-            revision = db.execute("SELECT MAX(id) FROM reports WHERE entity=? AND entity_kind=?",
-                                  target).fetchone()[0]
-            if revision is None:
+            revision = tuple(tuple(r) for r in db.execute(
+                "SELECT id,hash FROM reports WHERE entity=? AND entity_kind=? ORDER BY id", target))
+            if not revision:
+                self.cache.pop(target, None)
                 return {}
             if target not in self.cache or self.cache[target][0] != revision:
                 self.cache[target] = revision, aggregate(db, *target)

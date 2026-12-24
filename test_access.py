@@ -67,6 +67,13 @@ class AccessTests(unittest.TestCase):
         return self.request("/api/admin/rules", self.host, {"subject": subject, "kind": kind,
                             "entity": name, "settings": settings}, status)
 
+    def approve_one(self, kind):
+        queue = self.request("/api/admin/images", self.host)
+        self.assertEqual([r["kind"] for r in queue], [kind])
+        rid = queue[0]["id"]
+        self.assertTrue(self.request(f"/api/admin/image?id={rid}", self.host).startswith(b"\x89PNG"))
+        self.request("/api/admin/images", self.host, {"id": rid, "decision": "approve"})
+
     def test_private_seedlings_and_pictures(self):
         self.create()
         png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -75,6 +82,8 @@ class AccessTests(unittest.TestCase):
         path = "/api/picture?type=avatar"
         self.request(path, self.user, b"<svg/>", 400)
         self.request(path, self.user, raw)
+        self.request(path, self.user, status=404)
+        self.approve_one("avatar")
         self.assertTrue(self.request(path, self.user).startswith(b"\x89PNG"))
         self.request(path, self.host, status=404)
         self.request("/api/picture/remove?type=avatar", self.user, {})
@@ -86,6 +95,8 @@ class AccessTests(unittest.TestCase):
         self.rule("role:citizen", "society", {"society.logo": "allow"})
         self.request(logo, self.user, raw)
         self.request(logo, status=401)
+        self.request(logo, self.host, status=404)
+        self.approve_one("society")
         self.assertTrue(self.request(logo, self.host).startswith(b"\x89PNG"))
         payload = {"name": "Sprout", "age": 25, "stage": "Adult", "jobs": [{"job": "Baker"}],
                    "perks": [{"perk": "Speed"}], "skills": [{"skill": "Cooking", "level": "5"}],
@@ -95,6 +106,8 @@ class AccessTests(unittest.TestCase):
             self.request("/api/seedlings", self.user, {"profile": payload | invalid}, 400)
         sid = self.request("/api/seedlings", self.user, {"profile": payload, "portrait": png})["id"]
         url = f"/api/picture?type=seedling&id={sid}"
+        self.request(url, self.user, status=404)
+        self.approve_one("seedling")
         self.request(url, self.host, status=404)
         self.assertEqual(self.request("/api/profiles", self.host)["seedlings"], [])
         data = {"id": sid, "profile": payload | {"name": "New sprout"}}
@@ -109,6 +122,41 @@ class AccessTests(unittest.TestCase):
         self.request(url, self.user, status=404)
         self.request("/api/seedlings/delete", self.user, data)
         self.assertEqual(self.request("/api/profiles", self.user)["seedlings"], [])
+
+    def test_review_is_host_only_pinned_and_rechecks_access(self):
+        self.create()
+        queue = "/api/admin/images"
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        raw = base64.b64decode(png)
+        logo = "/api/picture?type=society&entity=Oak"
+        self.request(logo, self.host, raw)
+        self.request(logo, self.host, status=404)
+        self.approve_one("society")
+        original = self.request(logo, self.host)
+        self.rule("role:citizen", "society", {"society.logo": "allow"})
+        self.request(logo, self.user, raw)
+        first = self.request(queue, self.host)[0]
+        path = "/api/admin/image?id="+str(first["id"])
+        for url in (path, queue):
+            self.request(url, status=401)
+            self.request(url, self.user, status=403)
+        decision = {"id": first["id"], "decision": "approve"}
+        self.request(queue, self.user, decision, 403)
+        self.request(logo, self.user, raw)
+        self.request(queue, self.host, decision, 404)
+        self.request(path, self.host, status=404)
+        decision["id"] = self.request(queue, self.host)[0]["id"]
+        self.rule("role:citizen", "society", {"society.logo": "deny"})
+        self.request(queue, self.host, decision, 403)
+        self.request(queue, self.host, decision | {"decision": "reject"})
+        self.assertEqual(self.request(logo, self.host), original)
+        self.assertEqual(self.request(queue, self.host), [])
+        self.assertFalse(self.request("/api/profiles", self.user)["submissions"][0]["pending"])
+        profile = {"name": "Private", "notes": "Keep private"}
+        sid = self.request("/api/seedlings", self.user, {"profile": profile, "portrait": png})["id"]
+        self.assertNotIn("Private", json.dumps(self.request(queue, self.host)))
+        self.request("/api/seedlings/delete", self.user, {"id": sid})
+        self.assertEqual(self.request(queue, self.host), [])
 
     def test_owner_and_seedling_links_are_separate_from_reports(self):
         self.create()
@@ -165,6 +213,94 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.request("/api/showcase"), other)
         self.request(path, self.host, society | {"metrics": []})
         self.assertEqual(self.request("/api/showcase"), {})
+
+    def deletion(self, target):
+        info = self.request("/api/admin/delete/preview", self.host, target)
+        return target | {"revision": info["revision"], "confirm": info["confirm"]}
+
+    def test_host_delete_is_scoped_confirmed_and_atomic(self):
+        self.create()
+        url = "/api/admin/delete"
+        target = {"action": "entity", "entity": "Oak", "kind": "society"}
+        business = target | {"kind": "business"}
+        self.request("/api/admin/owners", self.host, {"entity": "Oak", "owner": self.uid})
+        self.rule("role:citizen", "society", {"reports.view": "allow"})
+        self.rule("role:citizen", "business", {"reports.view": "allow"})
+        self.request("/api/business/society", self.user, {"entity": "Oak", "society": "Oak"})
+        self.request("/api/seedlings", self.user, {"profile": {"name": "Elm",
+                     "businesses": [{"business": "Oak", "role": "Cashier"}]}})
+        for endpoint in (url, url+"/preview"):
+            self.request(endpoint, body=target, status=401)
+            self.request(endpoint, self.user, target, 403)
+        self.request("/api/admin/showcase", self.host, target | {"metrics": ["balance"]})
+        body = self.deletion(target)
+        self.request(url, self.host, body | {"confirm": "oak"}, 400)
+        self.request(url, self.host, body | {"kind": "business"}, 409)
+        self.request(url, self.host, body | {"id": 1}, 400)
+        self.request("/api/import?entity=Oak&kind=society&filename=next-day101.zip", self.host, later(101, 100))
+        self.request(url, self.host, body, 409)
+        self.assertEqual(len(self.request("/api/entities", self.user)), 2)
+        body = self.deletion(target)
+        self.request(url, self.host, body)
+        self.request(url, self.host, body, 404)
+        self.assertEqual(self.request("/api/showcase"), {})
+        self.assertEqual(self.request("/api/profiles", self.host)["societies"], [])
+        profile = self.request("/api/profiles", self.user)
+        self.assertTrue(profile["businesses"][0]["mine"])
+        self.assertIsNone(profile["businesses"][0]["society"])
+        self.assertFalse(profile["businesses"][0]["restricted"])
+        self.assertEqual(self.request("/api/entities", self.user)[0]["entity_kind"], "business")
+        self.assertEqual([r["kind"] for r in self.request("/api/admin", self.host)["rules"]], ["business"])
+        self.request(url, self.host, self.deletion(business))
+        self.assertEqual(self.request("/api/profiles", self.user)["seedlings"], profile["seedlings"])
+        self.assertEqual(self.request("/api/profiles", self.host)["businesses"], [])
+        self.assertEqual(self.request("/api/admin", self.host)["rules"], [])
+        with closing(connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM reports").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM raw_transactions").fetchone()[0], 0)
+            self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+
+    def test_delete_import_refreshes_older_metrics_and_preserves_parent(self):
+        self.create()
+        url = "/api/admin/delete"
+        target = {"action": "report", "entity": "Oak", "kind": "business"}
+        info = self.request("/api/analytics?entity=Oak&kind=business", self.host)
+        first = target | {"id": info["coverage"][0]["id"]}
+        self.request(url+"/preview", self.host, first | {"kind": "society"}, 404)
+        self.request(url+"/preview", self.host, target, 400)
+        newer = self.request("/api/import?entity=Oak&kind=business&filename=b-day200.zip", self.host, finance(200))
+        self.request("/api/admin/showcase", self.host, target | {"metrics": ["income"]})
+        self.assertEqual(self.request("/api/showcase")["metrics"][0]["value"], 20)
+        body = self.deletion(first)
+        self.assertEqual(body["confirm"], "a-day100.zip")
+        self.request(url, self.host, body | {"confirm": "Oak"}, 400)
+        self.request(url, self.user, body, 403)
+        self.request(url, self.host, body)
+        self.assertEqual(self.request("/api/showcase")["metrics"][0]["value"], 10)
+        self.request(url, self.host, self.deletion(target | {"id": newer["id"]}))
+        self.assertEqual(self.request("/api/showcase"), {})
+        self.assertEqual(self.request("/api/profiles", self.host)["businesses"][0]["name"], "Oak")
+        self.assertEqual(len(self.request("/api/entities", self.host)), 1)
+        self.request(url, self.host, self.deletion(target | {"action": "entity"}))
+        self.assertEqual(self.request("/api/profiles", self.host)["businesses"], [])
+
+    def test_delete_logo_only_society_and_rollback_failure(self):
+        self.create()
+        url = "/api/admin/delete"
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        self.request("/api/picture?type=society&entity=Mistake", self.host, base64.b64decode(png))
+        self.approve_one("society")
+        self.request("/api/picture?type=society&entity=Mistake", self.host, base64.b64decode(png))
+        target = {"action": "entity", "entity": "Mistake", "kind": "society"}
+        self.request(url, self.host, self.deletion(target))
+        self.request("/api/picture?type=society&entity=Mistake", self.host, status=404)
+        self.assertEqual(self.request("/api/admin/images", self.host), [])
+        with closing(connect(self.path)) as db:
+            db.execute("""CREATE TRIGGER fail_delete BEFORE DELETE ON reports
+                          BEGIN SELECT RAISE(ABORT,'Test rollback'); END""")
+        self.request(url, self.host, self.deletion(target | {"entity": "Oak"}), 500)
+        info = self.request("/api/analytics?entity=Oak&kind=society", self.host)
+        self.assertEqual(info["finance"]["income"], 10)
 
     def test_setup_locked_and_host_recovery(self):
         self.assertFalse(self.request("/api/session")["ready"])

@@ -54,17 +54,106 @@ function imageInput(){
 function checkFile(file){
   if(!file||file.size>5*1024*1024)throw Error('Choose an image up to 5 MiB.');
 }
+function pasteControl(input,area){
+  const status=el('small');
+  status.role='status';
+  function choose(file){
+    checkFile(file);
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([file],'pasted.'+file.type.split('/')[1],{type:file.type}));
+    input.files=transfer.files;
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+    status.textContent='Image pasted. Review before submitting.';
+  }
+  const paste=button('Paste image',async()=>{
+    try{
+      if(!navigator.clipboard?.read)throw Error();
+      const items=await navigator.clipboard.read();
+      for(const item of items){
+        const type=item.types.find(t=>['image/png','image/jpeg','image/webp'].includes(t));
+        if(type){choose(await item.getType(type));return}
+      }
+      status.textContent='Copy a PNG, JPEG or WebP image first.';
+    }catch{
+      status.textContent='Focus Paste image and press Ctrl+V or ⌘V, or choose a file.';
+      paste.disabled=false;paste.focus();
+    }
+  });
+  area.onpaste=event=>{
+    const image=[...event.clipboardData.files].find(f=>f.type.startsWith('image/'));
+    if(!image)return;
+    event.preventDefault();
+    try{choose(image)}catch(e){status.textContent=e.message}
+  };
+  input.addEventListener('change',()=>{status.textContent=''});
+  paste.title='Click to read an image or focus here and press Ctrl+V / ⌘V';
+  return [paste,status];
+}
+function imageStatus(kind,target){
+  const state=profiles.submissions.find(r=>r.kind===kind&&r.target===String(target));
+  return state?el('small',state.pending?'Awaiting Host review':'Image declined. Choose another image.',
+    state.pending?'pending':'bad'):null;
+}
+async function imageQueue(route){
+  const box=$('reviewItems');
+  box.replaceChildren(note('Loading submissions…'));
+  const list=await api('/api/admin/images');
+  if(route!==routeId)return;
+  box.replaceChildren();
+  $('reviewTitle').textContent='Image review · '+list.length;
+  if(!list.length)box.append(note('No images awaiting review.'));
+  for(const item of list){
+    const card=el('article',undefined,'reviewCard');
+    const title=item.kind==='society'?'Society · '+item.target:
+      item.kind==='avatar'?'User image':'Seedling portrait #'+item.target;
+    const img=el('img'), error=el('small','','bad');
+    img.alt='Submitted '+title;
+    img.loading='lazy';
+    async function decide(decision){
+      approve.disabled=reject.disabled=true;
+      try{
+        await post('/api/admin/images',{id:item.id,decision});
+        await refresh();
+      }catch(e){error.textContent=e.message}
+    }
+    const approve=button('Approve',()=>decide('approve'),'primary');
+    const reject=button('Reject',()=>decide('reject'));
+    approve.disabled=true;
+    img.onload=()=>{approve.disabled=false};
+    img.onerror=()=>{error.textContent='Preview unavailable. Refresh the queue.'};
+    img.src='/api/admin/image?id='+item.id;
+    card.append(el('strong',title),el('small',item.username+' · '+item.submitted+' UTC'),img,
+      row(approve,reject),error);
+    box.append(card);
+  }
+}
+$('reloadReviews').onclick=()=>imageQueue(routeId).catch(problem);
 function uploader(type,existing,extra={},manualName){
   const input=imageInput();
-  const upload=button('Upload',async()=>{
+  const upload=button('Submit for review',async()=>{
     const file=input.files[0];
     checkFile(file);
     if(manualName)extra.entity=manualName.value.trim();
     await api(picture(type,extra),{method:'POST',body:file});
     await refresh();
   },'primary');
-  const box=row(labeled(type==='avatar'?'User image':'Society logo',input),upload);
-  if(existing)box.append(button('Remove image',async()=>{
+  const preview=el('div'), box=row(labeled(type==='avatar'?'User image':'Society logo',input));
+  const [paste,status]=pasteControl(input,box);
+  box.tabIndex=0;
+  box.append(paste,upload,preview,status);
+  input.onchange=()=>{
+    preview.replaceChildren();
+    const file=input.files[0];
+    if(!file)return;
+    try{checkFile(file)}catch(e){input.value='';status.textContent=e.message;return}
+    const url=URL.createObjectURL(file), thumb=photo('',url);
+    thumb.firstChild.loading='eager';
+    thumb.firstChild.onload=thumb.firstChild.onerror=()=>URL.revokeObjectURL(url);
+    preview.append(thumb);
+  };
+  const review=imageStatus(type,type==='avatar'?session.user.id:extra.entity);
+  if(review)box.append(review);
+  if(existing||review)box.append(button(existing?'Remove image':'Clear submission',async()=>{
     if(!confirm('Remove this image?'))return;
     await post(picture(type,extra).replace('/picture?', '/picture/remove?'));
     await refresh();
@@ -110,7 +199,7 @@ function account(){
   text.append(el('strong',session.user.username),el('small',[labelFor(session.user.role),profiles.email].filter(Boolean).join(' · ')));
   const name=session.user.username;
   box.append(row(photo(name,profiles.avatar&&picture('avatar')),text),
-    note('Upload an image or choose “Use as user image” on a Seedling portrait. '+photoHint+'.'),
+    note('Upload, paste, or choose “Submit as user image” on a Seedling portrait. The Host reviews each new image. '+photoHint+'.'),
     uploader('avatar',profiles.avatar));
   $('user').replaceChildren(el('h2','User'),box,link('Change password in Settings →','settings'));
 }
@@ -154,6 +243,61 @@ function businessCard(b,box){
   const team=profiles.seedlings.filter(s=>s.profile.businesses.some(item=>item.business===b.name));
   if(b.mine)box.append(link('My Seedlings · '+team.length,'seedlings','more'));
 }
+function deleteButton(entity,kind,report){
+  const label=report?'Delete import':'Delete '+kind;
+  return button(label,async()=>{
+    const target=report?{action:'report',entity,kind,id:report.id}:{action:'entity',entity,kind};
+    const route=routeId;
+    const info=await post('/api/admin/delete/preview',target);
+    if(route!==routeId)return;
+    if(report&&info.confirm!==report.filename)throw Error('Import changed. Reload to review it.');
+    const dialog=$('deleteDialog'), form=el('form'), title=el('h2',label+'?');
+    title.id='deleteTitle';
+    form.append(title,el('strong',labelFor(kind)+' · '+entity));
+    if(report){
+      form.append(note(report.report_kind+' · through day '+report.end_day+' · imported '+report.imported_at+' UTC'),
+        note('The source ZIP and its rows will be removed. The '+kind+' stays. Overlapping records from earlier imports may reappear.'));
+      if(info.public)form.append(note('Public metrics will recalculate. Unavailable metrics will be removed from the showcase.'));
+    }else{
+      form.append(note('This removes the '+kind+', its '+info.imports+' imported ZIP(s), all their rows and '+info.rules+' permission rule(s).'));
+      if(info.public)form.append(note('Its public login showcase entry will be removed.'));
+    if(info.logo)form.append(note('Its society logo and any pending replacement will be deleted.'));
+      if(info.links)form.append(note(kind==='society'?info.links+' linked business(es) will remain without a society.':
+        'The ownership and society links will be cleared.'));
+      form.append(note('Accounts and private Seedling records, including historical names, are preserved.'));
+    }
+    form.append(el('p','This permanently removes data from SSM. There is no undo.','bad'));
+    const input=el('input'), error=el('p','','bad');
+    error.role='alert';input.required=true;input.autocomplete='off';input.spellcheck=false;
+    const submit=el('button','Delete permanently','danger'),cancel=button('Cancel',()=>dialog.close());
+    submit.disabled=true;
+    input.oninput=()=>{submit.disabled=input.value!==info.confirm};
+    form.append(labeled('Type “'+info.confirm+'” to confirm',input),error,row(cancel,submit));
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(input.value!==info.confirm||submit.disabled)return;
+      submit.disabled=true;cancel.disabled=true;input.disabled=true;
+      try{
+        await post('/api/admin/delete',{...target,revision:info.revision,confirm:input.value});
+      }catch(e){
+        error.textContent=e.message;cancel.disabled=false;return;
+      }
+      dialog.close();
+      $('entityName').value='';$('files').value='';
+      show('admin',false);
+      state.tab='Overview';
+      $('notice').textContent='Use the same entity name for overlapping reports.';
+      refresh(report?entity:undefined,kind).then(()=>{
+        const msg=el('p',(report?'Import':labelFor(kind))+' deleted.','good');
+        msg.role='status';$('directoryTop').prepend(msg);
+        window.scrollTo(0,0);
+      }).catch(problem);
+    };
+    dialog.replaceChildren(form);
+    dialog.showModal();input.focus();
+  },'deleteLink');
+}
+
 function directory(kind){
   const society=kind==='society', items=profiles[current], top=$('directoryTop');
   top.replaceChildren(el('h2',labelFor(current)));
@@ -183,6 +327,7 @@ function directory(kind){
     box.append(heading);
     if(!society)businessCard(item,box);
     else if(item.edit)box.append(uploader('society',item.logo,{entity:item.name}),el('small',photoHint));
+    if(host)box.append(deleteButton(item.name,kind));
     grid.append(box);
   }
   if(items.length)top.append(grid);
@@ -269,7 +414,7 @@ function roster(){
   };
   const add=button('+ New Seedling',()=>editSeedling(),'primary');
   page.replaceChildren(el('h2','Seedlings'),row(add,button('Import SSM profile (.json)',()=>input.click())),
-    note('Only you can access these profiles. JSON exports include profile details and business names. Portraits are stored separately.'));
+    note('Your profiles are private. The Host reviews submitted portraits. JSON exports include business names and omit portraits.'));
   const owned=profiles.businesses.filter(b=>b.mine);
   const businessList=el('div');
   for(const b of owned){
@@ -288,6 +433,8 @@ function roster(){
     const p=s.profile, card=el('section',undefined,'panel'), intro=el('div');
     intro.append(el('strong',p.name),el('small',[p.age!=null?'Age '+p.age:'',p.stage,p.society].filter(Boolean).join(' · ')));
     card.append(row(seedPhoto(s),intro));
+    const review=imageStatus('seedling',s.id);
+    if(review)card.append(review);
     for(const [key,fields] of Object.entries(groupFields)){
       if(!p[key].length)continue;
       const details=el('details');
@@ -297,7 +444,7 @@ function roster(){
     }
     if(p.notes)card.append(el('p',p.notes,'message'));
     const actions=row(button('Edit',()=>editSeedling(s),'primary'),button('Export JSON',()=>exportProfile(s)));
-    if(s.portrait)actions.append(button('Use as user image',async()=>{
+    if(s.portrait)actions.append(button('Submit as user image',async()=>{
       const response=await fetch(picture('seedling',{id:s.id}));
       if(!response.ok)throw Error('Portrait unavailable.');
       await api(picture('avatar'),{method:'POST',body:await response.blob()});
@@ -386,7 +533,9 @@ function editSeedling(s,business){
     }else if(s?.portrait&&!clear)preview.append(seedPhoto(s));
   };
   const remove=button('Clear portrait',()=>{file.value='';clear=true;file.onchange()});
-  form.append(title,row(preview,labeled('Portrait',file),remove),el('small',photoHint));
+  const [paste,pasteStatus]=pasteControl(file,form);
+  form.append(title,row(preview,labeled('Portrait',file),paste,remove,pasteStatus),
+    el('small',photoHint+'. The Host must approve new portraits.'));
   const basic=el('div',undefined,'options');
   for(const [key,label,limit] of [['name','Name',100],['age','Age'],['stage','Stage of life',80],['society','Society',256],['notes','Notes',4000]]){
     const control=fields[key]=el(key==='notes'?'textarea':'input');
@@ -443,6 +592,7 @@ async function refresh(name,kind){
     $('passwordForm').reset();$('assignedPassword').value='';
     state.rawQuery='';state.rawTable='';
     if($('editor').open)$('editor').close();
+    if($('deleteDialog').open)$('deleteDialog').close();
   }
   for(const a of sections){
     if(a===active)a.setAttribute('aria-current','page');
@@ -466,8 +616,9 @@ async function refresh(name,kind){
   else if(current==='user')account();
   else if(current==='seedlings')roster();
   else if(host){
+    $('reviewPanel').hidden=false;
     $('showcasePanel').hidden=false;
-    await showcaseSettings(id);
+    await Promise.all([imageQueue(id),showcaseSettings(id)]);
   }
   preferred=undefined;
 }

@@ -34,8 +34,16 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS avatars(
             owner INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
             picture BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS image_reviews(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL, target TEXT NOT NULL,
+            submitter INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            picture BLOB, submitted TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(kind,target));
         CREATE TABLE IF NOT EXISTS society_logos(
             entity TEXT PRIMARY KEY, picture BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS retained_entities(
+            entity TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(entity,kind));
         CREATE TABLE IF NOT EXISTS business_links(
             entity TEXT PRIMARY KEY, owner INTEGER REFERENCES accounts(id), society TEXT);
         CREATE TABLE IF NOT EXISTS showcase(
@@ -121,12 +129,15 @@ def save(db, uid, data):
         if sid is None:
             if db.execute("SELECT count(*) FROM seedlings WHERE owner=?", (uid,)).fetchone()[0] >= 100:
                 raise ValueError("The account already has 100 Seedlings.")
-            sid = db.execute("INSERT INTO seedlings(owner,profile,portrait) VALUES(?,?,?)",
-                             (uid, profile, picture)).lastrowid
-        elif type(sid) is not int or not db.execute("""UPDATE seedlings SET profile=?,updated=CURRENT_TIMESTAMP,
-                  portrait=CASE WHEN ? THEN ? ELSE portrait END WHERE id=? AND owner=?""",
-                  (profile, "portrait" in data, picture, sid, uid)).rowcount:
-            raise auth.AuthError("Seedling not found.", 404)
+            sid = db.execute("INSERT INTO seedlings(owner,profile) VALUES(?,?)",
+                             (uid, profile)).lastrowid
+        else:
+            db.execute("UPDATE seedlings SET profile=?,updated=CURRENT_TIMESTAMP WHERE id=? AND owner=?",
+                       (profile, sid, uid))
+        if "portrait" in data:
+            submit(db, "seedling", sid, uid, picture)
+            if picture is None:
+                db.execute("UPDATE seedlings SET portrait=NULL WHERE id=?", (sid,))
     return {"id": sid}
 
 
@@ -135,6 +146,7 @@ def delete(db, uid, sid):
         if type(sid) is not int or not db.execute("DELETE FROM seedlings WHERE id=? AND owner=?",
                                                  (sid, uid)).rowcount:
             raise auth.AuthError("Seedling not found.", 404)
+        submit(db, "seedling", sid, uid, None)
     return {"ok": True}
 
 
@@ -161,7 +173,9 @@ def details(db, user):
                            "edit": name in mine or user["role"] == "host",
                            "society": association if association in names else None,
                            "restricted": bool(association and association not in names)})
-    return {"email": email, "avatar": avatar, "seedlings": roster,
+    submissions = [dict(r) for r in db.execute("""SELECT kind,target,picture IS NOT NULL AS pending
+                   FROM image_reviews WHERE submitter=?""", (uid,))]
+    return {"email": email, "avatar": avatar, "seedlings": roster, "submissions": submissions,
             "societies": societies, "businesses": businesses}
 
 
@@ -241,10 +255,64 @@ def write_picture(db, user, params, payload):
         table, column = "avatars", "owner"
     else:
         raise ValueError("Use the Seedling editor to update portraits.")
+    picture = image(payload) if payload is not None else None
     with db:
+        db.execute("BEGIN IMMEDIATE")
+        if kind == "society":
+            society(db, user, key, write=True)
+        submit(db, kind, key, user["id"], picture)
         if payload is None:
             db.execute(f"DELETE FROM {table} WHERE {column}=?", (key,))
-        else:
-            picture = image(payload)
-            db.execute(f"INSERT OR REPLACE INTO {table}({column},picture) VALUES(?,?)", (key, picture))
+    return {"ok": True, "pending": picture is not None}
+
+
+def submit(db, kind, key, uid, picture):
+    # Never reuse a review ID after replacement. A stale browser must not approve unseen bytes.
+    db.execute("DELETE FROM image_reviews WHERE kind=? AND target=?", (kind, str(key)))
+    if picture is not None:
+        db.execute("INSERT INTO image_reviews(kind,target,submitter,picture) VALUES(?,?,?,?)",
+                   (kind, str(key), uid, picture))
+
+
+def review_queue(db):
+    return [dict(r) for r in db.execute("""SELECT r.id,r.kind,r.target,r.submitted,a.username
+            FROM image_reviews r JOIN accounts a ON r.submitter=a.id
+            WHERE r.picture IS NOT NULL ORDER BY r.id""")]
+
+
+def pending_image(db, rid):
+    record = db.execute("SELECT * FROM image_reviews WHERE id=? AND picture IS NOT NULL", (rid,)).fetchone()
+    if not record:
+        raise auth.AuthError("Submission changed or removed. Refresh the queue.", 404)
+    return record
+
+
+def review(db, data, token):
+    if type(data.get("id")) is not int or data.get("decision") not in ("approve", "reject"):
+        raise ValueError("Choose an image and a decision.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        user = auth.current(db, token)
+        if not user:
+            raise auth.AuthError("Sign in required.", 401)
+        auth.host_only(user)
+        record = pending_image(db, data["id"])
+        if data["decision"] == "reject":
+            # Only the status is retained for the submitter.
+            db.execute("UPDATE image_reviews SET picture=NULL WHERE id=?", (record["id"],))
+            return {"ok": True}
+        uid, key, picture = record["submitter"], record["target"], record["picture"]
+        author = db.execute("SELECT id,role FROM accounts WHERE id=? AND enabled=1", (uid,)).fetchone()
+        if not author:
+            raise ValueError("The submitting account is disabled.")
+        if record["kind"] == "society":
+            society(db, author, key, write=True)
+            db.execute("INSERT OR REPLACE INTO society_logos(entity,picture) VALUES(?,?)", (key, picture))
+        elif record["kind"] == "avatar":
+            db.execute("INSERT OR REPLACE INTO avatars(owner,picture) VALUES(?,?)", (uid, picture))
+        elif record["kind"] == "seedling":
+            if not db.execute("UPDATE seedlings SET portrait=? WHERE id=? AND owner=?",
+                              (picture, key, uid)).rowcount:
+                raise ValueError("This Seedling no longer exists.")
+        db.execute("DELETE FROM image_reviews WHERE id=?", (record["id"],))
     return {"ok": True}

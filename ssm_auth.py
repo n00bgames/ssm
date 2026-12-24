@@ -246,7 +246,9 @@ def require(db, user, capability, entity, kind):
 def targets(db):
     return [dict(r) for r in db.execute("""SELECT entity,entity_kind AS kind FROM reports
                 UNION SELECT entity,kind FROM access_rules
+                UNION SELECT entity,kind FROM retained_entities
                 UNION SELECT entity,'society' FROM society_logos
+                UNION SELECT target,'society' FROM image_reviews WHERE kind='society' AND picture IS NOT NULL
                 UNION SELECT entity,'business' FROM business_links ORDER BY kind,entity""")]
 
 

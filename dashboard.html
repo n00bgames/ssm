@@ -200,6 +200,12 @@ a{color:var(--sun);text-underline-offset:3px}
   </div>
 </div>
 </section>
+<section class="panel" id="reviewPanel" hidden>
+  <div class="row"><h2 id="reviewTitle" class="grow">Image review</h2>
+    <button id="reloadReviews">Refresh queue</button></div>
+  <p class="muted">Approve each new image before it appears. Rejecting a replacement keeps the current image.</p>
+  <div id="reviewItems" class="directoryGrid"></div>
+</section>
 <section class="panel" id="showcasePanel" hidden>
   <h2>Login showcase</h2>
   <p class="muted">Each visit shows one randomly chosen business or society below the sign-in form. Its name and checked values are public. Totals cover all imported history and update with new reports.</p>
@@ -220,6 +226,7 @@ a{color:var(--sun);text-underline-offset:3px}
 </section>
 </main>
 <dialog id="editor" aria-labelledby="editorTitle"></dialog>
+<dialog id="deleteDialog" aria-labelledby="deleteTitle"></dialog>
 <script>
 const $=id=>document.getElementById(id), fmt=n=>n==null?'—':typeof n==='number'?Intl.NumberFormat('en-US',{maximumFractionDigits:3}).format(n):String(n);
 const state={entities:[],data:null,tab:'Overview',offset:0};
@@ -384,11 +391,90 @@ $('permissionForm').onsubmit=async event=>{
 };
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 function panel(title,child){let p=el('section',undefined,'panel');p.append(el('h2',title),child);return p}
-function table(rows){let w=el('div',undefined,'tablewrap');if(!rows.length){w.append(el('p','No records in this range.','muted'));return w}let keys=Object.keys(rows[0]).filter(k=>!['entity','entity_kind','report_id','ordinal'].includes(k));let t=el('table'),head=el('thead'),body=el('tbody'),r=el('tr');let direction=1;
-function draw(data){body.replaceChildren();for(let item of data){let tr=el('tr');for(let key of keys){let v=item[key];tr.append(el('td',fmt(v),typeof v==='number'?'num':''))}body.append(tr)}}
+function table(rows,action){let w=el('div',undefined,'tablewrap');if(!rows.length){w.append(el('p','No records in this range.','muted'));return w}let keys=Object.keys(rows[0]).filter(k=>!['entity','entity_kind','report_id','ordinal'].includes(k));let t=el('table'),head=el('thead'),body=el('tbody'),r=el('tr');let direction=1;
+if(action)r.append(el('th','Action'));
+function draw(data){body.replaceChildren();for(let item of data){let tr=el('tr');if(action){const cell=el('td');cell.append(action(item));tr.append(cell)}for(let key of keys){let v=item[key];tr.append(el('td',fmt(v),typeof v==='number'?'num':''))}body.append(tr)}}
 keys.forEach(key=>{let th=el('th',key.replaceAll('_',' '));if(typeof rows[0][key]==='number')th.className='num';th.onclick=()=>{direction*=-1;draw([...rows].sort((a,b)=>direction*(typeof a[key]==='number'&&typeof b[key]==='number'?a[key]-b[key]:String(a[key]??'').localeCompare(String(b[key]??'')))))};r.append(th)});head.append(r);t.append(head,body);w.append(t);draw(rows);return w}
 function cards(items){let c=el('div',undefined,'cards');for(let [name,value,sub] of items){let x=el('div',undefined,'metric');let tone='';if(value!=null&&value!==0){if(name==='Income')tone='good';if(name==='Expenditure')tone='bad';if(name==='Net cash flow'||name==='Net flow')tone=value<0?'bad':'good'}x.append(el('small',name),el('strong',fmt(value),tone),el('small',sub||''));c.append(x)}return c}
-function chart(rows,key,xkey='sim_day'){let box=el('div'),canvas=el('canvas');box.append(canvas);requestAnimationFrame(()=>{let W=Math.max(280,canvas.clientWidth||600),H=240;canvas.width=W*devicePixelRatio;canvas.height=H*devicePixelRatio;let ctx=canvas.getContext('2d');ctx.scale(devicePixelRatio,devicePixelRatio);let style=getComputedStyle(canvas),color=name=>style.getPropertyValue('--'+name).trim();let data=rows.filter(r=>r[key]!=null&&Number.isFinite(Number(r[key])));if(!data.length){ctx.fillStyle=color('muted');ctx.fillText('No observations',24,40);return}let ymin=Math.min(...data.map(r=>r[key])),ymax=Math.max(...data.map(r=>r[key]));if(ymin===ymax){ymin-=1;ymax+=1}let xmin=data[0][xkey],xmax=data.at(-1)[xkey],L=65,R=W-18,T=22,B=H-32;let X=x=>L+(x-xmin)/(xmax-xmin||1)*(R-L),Y=y=>B-(y-ymin)/(ymax-ymin)*(B-T);ctx.font='11px system-ui';ctx.strokeStyle=color('grid');ctx.fillStyle=color('muted');for(let i=0;i<5;i++){let y=ymin+(ymax-ymin)*i/4;ctx.beginPath();ctx.moveTo(L,Y(y));ctx.lineTo(R,Y(y));ctx.stroke();ctx.fillText(fmt(y),3,Y(y)+4)}ctx.fillText(String(xmin),L,B+20);ctx.textAlign='right';ctx.fillText(String(xmax),R,B+20);ctx.strokeStyle=color(key==='income'?'gain':key==='expenditure'?'loss':'sun');ctx.lineWidth=2.5;ctx.lineJoin='round';ctx.lineCap='round';ctx.beginPath();let move=true;for(let r of rows){if(r[key]==null){move=true;continue}if(move){ctx.moveTo(X(r[xkey]),Y(r[key]));move=false}else ctx.lineTo(X(r[xkey]),Y(r[key]))}ctx.stroke();if(data.length<=40){ctx.fillStyle=ctx.strokeStyle;for(let point of data){ctx.beginPath();ctx.arc(X(point[xkey]),Y(point[key]),3.5,0,Math.PI*2);ctx.fill()}}});return box}
+function chart(rows,key,xkey='sim_day'){
+  const box=el('div'), canvas=el('canvas'), legend=el('div',undefined,'chartLegend');
+  const valid=r=>r[key]!=null&&Number.isFinite(Number(r[key]));
+  const data=rows.filter(valid);
+  if(!data.length){
+    box.append(el('p','No observations','muted'));
+    return box;
+  }
+  let low=Infinity,high=-Infinity,mean=0;
+  data.forEach((r,i)=>{
+    const value=Number(r[key]);
+    low=Math.min(low,value);
+    high=Math.max(high,value);
+    mean+=(value-mean)/(i+1);
+  });
+  const constant=low===high;
+  const pad=Math.max(1,Math.abs(mean)*.01);
+  const ymin=constant?mean-pad:low, ymax=constant?mean+pad:high;
+  const colors=['#ff605b','#ff962f','#ffdf45','#86ddff','#558cff','#a6ed83','#30ce64'];
+  const mid=constant ? 0.5 : Math.max(0,Math.min(1,(mean-low)/(high-low)));
+  const stops=[0,mid/3,2*mid/3,mid,mid+(1-mid)/3,mid+2*(1-mid)/3,1];
+  const swatch=el('span',undefined,'meanScale');
+  swatch.style.background=constant?colors[3]:'linear-gradient(to right,'+
+    colors.map((color,i)=>color+' '+(stops[i]*100)+'%').join(',')+')';
+  legend.append(swatch,el('span','Mean '+fmt(mean)));
+  canvas.setAttribute('role','img');
+  canvas.setAttribute('aria-label',key+' · minimum '+fmt(low)+' · mean '+fmt(mean)+' · maximum '+fmt(high));
+  box.append(legend,canvas);
+  requestAnimationFrame(()=>{
+    const width=canvas.clientWidth||600, height=240;
+    canvas.width=width*devicePixelRatio;
+    canvas.height=height*devicePixelRatio;
+    const ctx=canvas.getContext('2d');
+    ctx.scale(devicePixelRatio,devicePixelRatio);
+    const style=getComputedStyle(canvas), color=name=>style.getPropertyValue('--'+name).trim();
+    ctx.font='11px system-ui';
+    const ticks=Array.from({length:5},(_,i)=>ymin+(ymax-ymin)*i/4);
+    const L=Math.min(width*.36,Math.max(48,...ticks.map(v=>ctx.measureText(fmt(v)).width+14)));
+    const R=width-18,T=18,B=height-32;
+    const xmin=data[0][xkey],xmax=data.at(-1)[xkey];
+    const X=x=>xmin===xmax?(L+R)/2:L+(x-xmin)/(xmax-xmin)*(R-L);
+    const Y=y=>B-(y-ymin)/(ymax-ymin)*(B-T);
+    function horizontal(value){
+      ctx.beginPath();ctx.moveTo(L,Y(value));ctx.lineTo(R,Y(value));ctx.stroke();
+    }
+    ctx.fillStyle=color('muted');ctx.strokeStyle=color('grid');
+    for(const y of ticks){
+      horizontal(y);
+      ctx.fillText(fmt(y),2,Y(y)+4,L-8);
+    }
+    ctx.textAlign='center';
+    ctx.fillText(String(xmin),X(xmin),B+20);
+    if(xmin!==xmax)ctx.fillText(String(xmax),R,B+20);
+    const gradient=ctx.createLinearGradient(0,B,0,T);
+    stops.forEach((offset,i)=>gradient.addColorStop(offset,colors[i]));
+    ctx.strokeStyle=colors[3];
+    ctx.setLineDash([5,5]);ctx.globalAlpha=.62;
+    horizontal(mean);
+    ctx.setLineDash([]);ctx.globalAlpha=1;
+    ctx.strokeStyle=constant?colors[3]:gradient;
+    ctx.lineWidth=3;ctx.lineJoin='round';ctx.lineCap='round';
+    ctx.beginPath();
+    let move=true;
+    for(const r of rows){
+      if(!valid(r)){move=true;continue}
+      if(move)ctx.moveTo(X(r[xkey]),Y(r[key]));
+      else ctx.lineTo(X(r[xkey]),Y(r[key]));
+      move=false;
+    }
+    ctx.stroke();
+    if(data.length<=40){
+      ctx.fillStyle=ctx.strokeStyle;
+      for(const r of data){
+        ctx.beginPath();ctx.arc(X(r[xkey]),Y(r[key]),3.5,0,Math.PI*2);ctx.fill();
+      }
+    }
+  });
+  return box;
+}
 function metricChart(rows,keys,title,xkey='sim_day'){let d=el('div'),sel=el('select'),slot=el('div');for(let key of keys){let o=el('option',key);o.value=key;sel.append(o)}d.append(sel,slot);function refresh(){slot.replaceChildren(chart(rows,sel.value,xkey))}sel.onchange=refresh;refresh();return panel(title,d)}
 function render(){let d=state.data,f=d.finance,s=d.society,target=$('content');target.replaceChildren();for(let b of $('tabs').children)b.classList.toggle('active',b.textContent===state.tab);let balance=f.latest_balance[0]?.closing_balance;let hasFinance=d.coverage.some(r=>r.report_kind==='finance');if(!hasFinance&&['Overview','Finances'].includes(state.tab))target.append(panel('Finance coverage',el('p','No finance exports for this entity. Finance totals below are empty, not measured zero.','muted')));
 if(state.tab==='Overview'){target.append(cards([['Latest balance',balance,'Last observed snapshot'],['Income',f.income],['Expenditure',f.expenditure],['Net cash flow',f.net],['Transactions',f.transactions],['Population',s.series.at(-1)?.PopulationCount]]));target.append(metricChart(f.by_tau,['net','income','expenditure','events'],'Financial flow by tau'));if(s.series.length)target.append(metricChart(s.series,Object.keys(s.metric_changes),'Society metric history'));target.append(panel('Report coverage',table(d.coverage.map(({hash,...r})=>r))))}
@@ -396,7 +482,11 @@ if(state.tab==='Finances'){target.append(cards([['Opening balance',f.opening_bal
 if(state.tab==='Population & economy'){if(!s.series.length)target.append(panel('Society statistics',el('p','No society statistics imported.')));else{target.append(metricChart(s.series,Object.keys(s.metric_changes),'Metric history'));target.append(panel('Period changes',table(Object.entries(s.metric_changes).map(([metric,v])=>({metric,...v})))),panel('Population events',table(s.population_events)),panel('Deaths',table(s.deaths)),panel('Latest wealth distribution',table(s.wealth_latest)))}}
 if(state.tab==='Workforce & needs'){for(let [title,key] of [['Latest skills','skills_latest'],['Latest needs','needs_latest'],['Latest mood contributions','mood_latest']])target.append(panel(title,table(s[key])))}
 if(state.tab==='Resources'){target.append(panel('Latest observed stock (not summed over time)',table(s.stock_latest)),panel('Recorded resource flow balance (not actual stock change)',table(s.resource_flow_summary)),panel('Period resource flows by resource and kind',table(s.resource_flows)));let note=el('p','Net stock change cannot be inferred from event totals alone: trade, transfers and other activity may not be represented. Missing observations are not zero.','muted');target.append(note)}
-if(state.tab==='Import history')target.append(panel('Source reports and provenance',table(d.coverage)));
+if(state.tab==='Import history'){
+  const item=state.entities[Number($('entity').value)];
+  const action=host?report=>deleteButton(item.entity,item.entity_kind,report):null;
+  target.append(panel('Source reports and provenance',table(d.coverage,action)));
+}
 if(state.tab==='Raw data')raw(target)
 }
 function raw(target){let p=el('section',undefined,'panel'),row=el('div',undefined,'row'),select=el('select'),search=el('input'),prev=el('button','Previous'),next=el('button','Next'),download=el('button','Export CSV'),slot=el('div'),status=el('p','','muted');Object.entries(fields).forEach(([k,v])=>{let opt=el('option',v);opt.value=k;select.append(opt)});select.value=state.rawTable||'transactions';search.placeholder='Filter text columns';search.value=state.rawQuery||'';row.append(select,search,prev,next,download);p.append(el('h2','Historical records'),row,status,slot);target.append(p);async function read(){state.rawTable=select.value;state.rawQuery=search.value;try{let a=await api('/api/rows?'+params({table:select.value,q:search.value,offset:state.offset,limit:200}));slot.replaceChildren(table(a));status.textContent=a.length?'Rows '+(state.offset+1)+'–'+(state.offset+a.length)+' (200 per page)':'No records';prev.disabled=state.offset===0;next.disabled=a.length<200}catch(e){status.textContent=e.message}}select.onchange=()=>{state.offset=0;read()};search.onchange=()=>{state.offset=0;read()};prev.onclick=()=>{state.offset=Math.max(0,state.offset-200);read()};next.onclick=()=>{state.offset+=200;read()};download.onclick=()=>location.href='/api/export?'+params({table:select.value,q:search.value});read()}

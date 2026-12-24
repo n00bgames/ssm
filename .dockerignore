@@ -5,6 +5,7 @@
 !seed_web.py
 !dashboard.html
 !ssm_profiles.py
+!ssm_delete.py
 !ssm_showcase.py
 !sections.js
 !sections.css
