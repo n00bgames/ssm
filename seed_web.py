@@ -16,6 +16,7 @@ import ssm_auth as auth
 import ssm_update
 import ssm_deploy
 import ssm_profiles as profiles
+import ssm_delete
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
@@ -190,6 +191,10 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 return self.send(buf.getvalue(), "text/csv; charset=utf-8",
                                  extra={"Content-Disposition": f'attachment; filename="{table}.csv"'})
             auth.host_only(user)
+            if path == "/api/admin/images":
+                return self.js(profiles.review_queue(db))
+            if path == "/api/admin/image":
+                return self.send(profiles.pending_image(db, int(p["id"]))["picture"], "image/png")
             if path == "/api/admin/showcase":
                 return self.js(showcase.settings(db))
             if path == "/api/admin/owners":
@@ -239,6 +244,14 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 auth.change_password(db, user, self.json_body())
                 return self.js({"ok": True}, extra=self.cookie(""))
             auth.host_only(user)
+            if path == "/api/admin/images":
+                return self.js(profiles.review(db, self.json_body(), token))
+            if path == "/api/admin/delete/preview":
+                with db:
+                    db.execute("BEGIN")
+                    return self.js(ssm_delete.preview(db, self.json_body()))
+            if path == "/api/admin/delete":
+                return self.js(ssm_delete.remove(db, self.json_body(), token))
             if path == "/api/deployment":
                 return self.js(ssm_deploy.enqueue(db, self.json_body()["target"]), 202)
             if path == "/api/admin/showcase":
