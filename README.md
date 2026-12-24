@@ -42,7 +42,7 @@ docker compose exec seed python setup_host.py --db /data/seed.sqlite3
 
 Choose a username, optional email and a password of 15–256 characters. Password entry is hidden. Setup refuses to overwrite an existing host. For recovery append `--reset-password` to the same command, then enter the existing host username and a new password. This revokes all host sessions. For a non-Docker installation use `python setup_host.py --db seed.sqlite3` with the same database path the server uses.
 
-Refresh http://127.0.0.1:28467 and sign in with the username or email. Both identifiers are case insensitive. The host can open **Manage access** to create users, change roles, disable accounts and reset passwords. Email is a login identifier only. Users can change their own passwords. Changes to account details and passwords revoke that user's sessions.
+Refresh http://127.0.0.1:28467 and sign in with the username or email. Both identifiers are case insensitive. The host can open **Settings → Manage access** to create users, change roles, disable accounts and reset passwords. Email is a login identifier only. Users can change their own passwords. Changes to account details and passwords revoke that user's sessions.
 
 ### Grant access
 
@@ -54,6 +54,17 @@ Refresh http://127.0.0.1:28467 and sign in with the username or email. Both iden
 
 For example, allow Citizen to view a society, allow Parliament to view and post, then give one Citizen a personal Post grant. A business in that society requires its own rules. ZIP files lack a reliable entity ID, so check the selected target before uploading.
 
+### Sections and profiles
+
+The logo opens **Dashboard**. **Societies** and **Businesses** have separate report selectors and upload forms. Choose the correct section before importing.
+
+- **Societies** supports a logo per exact society name. The Host can upload one before the first report. Grant **Manage society logo** to let another account change it. Anyone with access to that society can see its logo.
+- In **Businesses** the Host can add a business or assign its owner to an active account. The owner and Host can select or clear a society. Only accessible societies appear. Grant **List society for business assignment** to make a society and logo available without granting report access. Ownership and society links never grant report access.
+- **Seedlings → My businesses** lists businesses owned by the signed-in user. Choose **Assign Seedling** to link an existing or new Seedling and record its role. The editor supports multiple businesses, age, stage of life, society, skills, perks, preferences, relationships, jobs, schedules and notes. Transferring ownership leaves existing assignments as private history.
+- Each account can maintain up to 100 private profiles. **Export JSON** saves a single SSM profile without the portrait. **Import SSM profile** creates a new record from this format (128 KiB maximum). Any linked businesses must belong to the importing account. This format is specific to SSM.
+- **User** shows your account details and image. You can also copy a portrait from a Seedling card. Uploads accept a still PNG, JPEG or WebP up to 5 MiB and 16 megapixels. SSM saves a PNG up to 512 pixels on each side. Profiles and images are included in SQLite backups.
+- **Settings → Login showcase** is Host-only and starts empty. Expand a business or society, review its values, check the metrics to make public and save. Repeat per entity. Each sign-in page load picks one configured entity at random. Visitors can reload to see other selections. Totals cover the full reconciled transaction history. Balance and society statistics use the latest observation. Values refresh after imports. **Remove from showcase** stops displaying that entity.
+
 ### Hosting notes
 
 Passwords use salted scrypt. SSM stores session token digests in the database and expires sessions after 12 hours. Sign-in throttling runs in memory per server process. Keep the published port on loopback. For remote use, terminate HTTPS at a trusted proxy, reject POSTs whose Origin differs from the exact public origin, forward the validated Origin and Host as the loopback values, and set X-Forwarded-Proto to https for secure cookies. Preserve the X-SSM-Request header. Keep the database, backups, Docker access and server CLI private. Local database and CLI access bypass web permissions.
@@ -64,7 +75,7 @@ The image builds a dependency-free Rust worker, runs its unit tests, then runs P
 
 ## Updates and data preservation
 
-Sign in as the Host and choose **Updates → Check GitHub**. The dashboard compares the running commit with the current tip of [main](https://github.com/n00bgames/ssm/tree/main), even when VERSION is unchanged. Review the linked commit and choose **Deploy** to confirm. An image built without a revision shows “unknown revision” until the next tracked deployment. Checking alone never starts an update.
+Sign in as the Host and choose **Settings → Updates → Check GitHub**. The dashboard compares the running commit with the current tip of [main](https://github.com/n00bgames/ssm/tree/main), even when VERSION is unchanged. Review the linked commit and choose **Deploy** to confirm. An image built without a revision shows “unknown revision” until the next tracked deployment. Checking alone never starts an update.
 
 ### Enable dashboard deployments
 
@@ -103,6 +114,7 @@ Back up the database before upgrades. Older versions without access control will
 Python 3.11+ and Rust 1.85+ are needed to develop and test the native path without Docker. No Cargo registry dependencies.
 
 ```sh
+python -m pip install -r requirements.txt
 cargo test --manifest-path rust-core/Cargo.toml --locked --offline
 cargo build --manifest-path rust-core/Cargo.toml --release --locked --offline
 python -m unittest -v

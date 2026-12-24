@@ -26,6 +26,12 @@ input{font-weight:400}button{background:#ffc21a;color:#1b1b1a;font-weight:700;bo
 button:hover{background:#ffda6a}button:disabled{opacity:.65;cursor:wait}
 :focus-visible{outline:3px solid #ffc21a;outline-offset:3px}
 p{color:#c3c1b7;margin:12px 0 0}#error{color:#ff997b}#error:empty{display:none}
+#spotlight{margin-top:20px;padding:22px 28px;overflow-wrap:anywhere}
+#spotlight small{color:#b4dc66;text-transform:uppercase;letter-spacing:.12em}
+h2{margin:3px 0 16px;font-size:21px}
+dl{margin:0;display:grid;gap:8px}
+dl div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #484742;padding-top:8px}
+dt{color:#c3c1b7}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;color:#ffc21a}
 </style>
 </head>
 <body>
@@ -41,9 +47,26 @@ p{color:#c3c1b7;margin:12px 0 0}#error{color:#ff997b}#error:empty{display:none}
 <button id="submit" type="submit">Sign in</button>
 </form>
 </section>
+<section id="spotlight" aria-labelledby="featured" hidden>
+<small id="kind"></small><h2 id="featured"></h2><dl id="metrics"></dl>
+</section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+async function spotlight(){
+  const data=await (await fetch('/api/showcase')).json();
+  if(!data.metrics?.length)return;
+  $('kind').textContent='Featured '+data.kind;
+  $('featured').textContent=data.entity;
+  for(const metric of data.metrics){
+    const row=document.createElement('div'), key=document.createElement('dt'), value=document.createElement('dd');
+    key.textContent=metric.label;
+    value.textContent=metric.value.toLocaleString('en-US',{maximumFractionDigits:3});
+    row.append(key,value);
+    $('metrics').append(row);
+  }
+  $('spotlight').hidden=false;
+}
 async function init(){
   try {
     const data = await (await fetch('/api/session')).json();
@@ -55,6 +78,7 @@ async function init(){
     }
     $('status').hidden=true;
     $('login').hidden=false;
+    spotlight().catch(()=>{});
   }catch{ $('status').textContent='Unable to reach the server. Refresh to retry.' }
 }
 $('login').onsubmit=async event=>{

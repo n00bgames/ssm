@@ -1,0 +1,90 @@
+"""Host-selected aggregate values for the anonymous sign-in page."""
+import json
+import math
+import threading
+
+from ssm_auth import scope
+
+LABELS = {
+    "balance": "Latest balance", "income": "Total income", "expenditure": "Total expenditure",
+    "net": "Net cash flow", "transactions": "Transactions",
+    "PopulationCount": "Population", "PopulationCapacity": "Population capacity",
+    "BusinessCount": "Businesses", "EmploymentRate": "Employment rate",
+    "OpenJobPositions": "Open jobs", "AverageMood": "Average mood",
+    "AverageDailyWage": "Average daily wage", "OnlinePlayerCount": "Players online",
+    "PriceIndex": "Price index", "SocietyGDP": "Society GDP",
+    "WealthBusinesses": "Business wealth", "WealthSeedlings": "Seedling wealth",
+    "WealthTreasury": "Treasury wealth",
+}
+
+
+def aggregate(db, entity, kind):
+    target = (entity, kind)
+    values = {}
+    balance = db.execute("""SELECT closing_balance FROM balance WHERE entity=? AND entity_kind=?
+                            ORDER BY sim_hour DESC LIMIT 1""", target).fetchone()
+    if balance:
+        values["balance"] = balance[0]
+    count, income, expense = db.execute("""SELECT COUNT(*),
+        SUM(CASE WHEN direction='in' THEN amount ELSE 0 END),
+        SUM(CASE WHEN direction='out' THEN amount ELSE 0 END)
+        FROM transactions WHERE entity=? AND entity_kind=?""", target).fetchone()
+    if count or balance:
+        values.update(transactions=count, income=income or 0, expenditure=expense or 0,
+                      net=(income or 0) - (expense or 0))
+    if kind == "society":
+        latest = db.execute("""SELECT * FROM stats WHERE entity=? AND entity_kind=?
+                               ORDER BY sim_hour DESC LIMIT 1""", target).fetchone()
+        if latest:
+            values.update(dict(latest))
+    return {key: values[key] for key in LABELS if type(values.get(key)) in (int, float)
+            and math.isfinite(values[key])}
+
+
+class Showcase:
+    def __init__(self):
+        # Reports are append-only. Recompute once after an import, never cache grants.
+        self.cache = {}
+        self.lock = threading.Lock()
+
+    def values(self, db, entity, kind):
+        target = (entity, kind)
+        with self.lock:
+            revision = db.execute("SELECT MAX(id) FROM reports WHERE entity=? AND entity_kind=?",
+                                  target).fetchone()[0]
+            if revision is None:
+                return {}
+            if target not in self.cache or self.cache[target][0] != revision:
+                self.cache[target] = revision, aggregate(db, *target)
+            return self.cache[target][1]
+
+    def settings(self, db):
+        choices = []
+        for entity, kind, selected in db.execute("""
+            SELECT DISTINCT r.entity,r.entity_kind,s.metrics FROM reports r LEFT JOIN showcase s
+                ON s.entity=r.entity AND s.kind=r.entity_kind ORDER BY r.entity_kind,r.entity"""):
+            choices.append({"entity": entity, "kind": kind, "selected": json.loads(selected or "[]"),
+                            "values": self.values(db, entity, kind)})
+        return {"labels": LABELS, "choices": choices}
+
+    def save(self, db, data):
+        target = scope(data["entity"], data["kind"])
+        keys = data["metrics"]
+        if not isinstance(keys, list) or len(keys) != len(set(keys)):
+            raise ValueError("Choose a list of metrics.")
+        if keys and not set(keys) <= self.values(db, *target).keys():
+            raise ValueError("Select available metrics for this entity.")
+        with db:
+            if keys:
+                db.execute("INSERT OR REPLACE INTO showcase VALUES(?,?,?)", (*target, json.dumps(keys)))
+            else:
+                db.execute("DELETE FROM showcase WHERE entity=? AND kind=?", target)
+        return {"ok": True}
+
+    def public(self, db):
+        for entity, kind, selected in db.execute("SELECT * FROM showcase ORDER BY random()"):
+            values = self.values(db, entity, kind)
+            metrics = [{"label": LABELS[k], "value": values[k]} for k in json.loads(selected) if k in values]
+            if metrics:
+                return {"entity": entity, "kind": kind, "metrics": metrics}
+        return {}

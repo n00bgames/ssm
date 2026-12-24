@@ -15,6 +15,8 @@ from seed_native import native_path
 import ssm_auth as auth
 import ssm_update
 import ssm_deploy
+import ssm_profiles as profiles
+from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
 BRAND_ASSETS = {
@@ -34,7 +36,9 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
     with closing(connect(db_path)) as db:
         auth.initialize(db)
         ssm_deploy.initialize(db)
+        profiles.initialize(db)
     limiter = auth.LoginLimiter()
+    showcase = Showcase()
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 30
@@ -54,7 +58,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; "
                              "style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; "
-                             "base-uri 'none'; form-action 'self'")
+                             "base-uri 'none'; form-action 'self'; img-src 'self' blob:")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -77,10 +81,10 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 raise ValueError("Incomplete request.")
             return body
 
-        def json_body(self):
+        def json_body(self, limit=16384):
             if self.headers.get_content_type() != "application/json":
                 raise ValueError("JSON required.")
-            data = json.loads(self.body(16384))
+            data = json.loads(self.body(limit))
             if not isinstance(data, dict):
                 raise ValueError("Expected an object.")
             return data
@@ -135,6 +139,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         return self.send((ROOT / page).read_bytes(), "text/html; charset=utf-8")
                     if not post and path == "/api/session" and not user:
                         return self.js({"user": None, "ready": auth.ready(db)})
+                    if not post and path == "/api/showcase":
+                        return self.js(showcase.public(db))
                     if not user:
                         raise auth.AuthError("Sign in required.", 401)
                     if post:
@@ -150,6 +156,13 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 self.js({"error": "Unable to process the request."}, 500)
 
         def read_api(self, db, user, path, p):
+            if path in ("/sections.js", "/sections.css"):
+                mime = "text/javascript" if path.endswith(".js") else "text/css"
+                return self.send((ROOT / path[1:]).read_bytes(), mime + "; charset=utf-8")
+            if path == "/api/profiles":
+                return self.js(profiles.details(db, user))
+            if path == "/api/picture":
+                return self.send(profiles.read_picture(db, user, p), "image/png")
             if path == "/api/session":
                 targets = [{"entity": name, "kind": kind} for (name, kind), caps
                            in auth.permissions(db, user).items() if "reports.post" in caps]
@@ -177,6 +190,10 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 return self.send(buf.getvalue(), "text/csv; charset=utf-8",
                                  extra={"Content-Disposition": f'attachment; filename="{table}.csv"'})
             auth.host_only(user)
+            if path == "/api/admin/showcase":
+                return self.js(showcase.settings(db))
+            if path == "/api/admin/owners":
+                return self.js(profiles.owners(db))
             if path == "/api/admin":
                 return self.js(auth.admin_data(db))
             if path == "/api/update":
@@ -192,6 +209,18 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             self.js({"error": "Not found"}, 404)
 
         def write_api(self, db, user, path, p, token):
+            if path == "/api/business/society":
+                return self.js(profiles.assign_society(db, user, self.json_body()))
+            if path == "/api/seedlings":
+                return self.js(profiles.save(db, user["id"], self.json_body(8 * 1024 * 1024)))
+            if path == "/api/seedlings/delete":
+                return self.js(profiles.delete(db, user["id"], self.json_body()["id"]))
+            if path in ("/api/picture", "/api/picture/remove"):
+                data = None if path.endswith("/remove") else self.body(profiles.MAX_IMAGE)
+                fresh = auth.current(db, token)
+                if not fresh:
+                    raise auth.AuthError("Sign in required.", 401)
+                return self.js(profiles.write_picture(db, fresh, p, data))
             if path == "/api/import":
                 name, kind = auth.require(db, user, "reports.post", p["entity"], p["kind"])
                 data = self.body(20 * 1024 * 1024)
@@ -212,6 +241,10 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             auth.host_only(user)
             if path == "/api/deployment":
                 return self.js(ssm_deploy.enqueue(db, self.json_body()["target"]), 202)
+            if path == "/api/admin/showcase":
+                return self.js(showcase.save(db, self.json_body()))
+            if path == "/api/admin/owners":
+                return self.js(profiles.set_owner(db, self.json_body()))
             if path == "/api/admin/accounts":
                 return self.js({"id": auth.save_account(db, self.json_body())})
             if path == "/api/admin/rules":

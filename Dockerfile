@@ -10,6 +10,9 @@ FROM python:3.12-slim-bookworm AS runtime
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     SEED_REQUIRE_RUST=1 SEED_CORE_BIN=/usr/local/bin/seed-core
 WORKDIR /app
+COPY requirements.txt ./
+RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt
+COPY ssm_profiles.py ssm_showcase.py sections.js sections.css ./
 LABEL org.opencontainers.image.title="SEED Society Manager" org.opencontainers.image.source="https://github.com/n00bgames/ssm"
 COPY --from=rust-build /build/target/release/seed-core /usr/local/bin/seed-core
 COPY brand/ssm.svg brand/ssm-icon.svg brand/favicon.ico ./brand/
