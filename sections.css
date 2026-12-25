@@ -194,6 +194,13 @@
 .craftLine+.craftLine{border-top:1px solid var(--edge)}
 .craftLine>:first-child{color:var(--muted)}
 .craftRecipe{padding:16px;margin:12px 0;border-radius:12px;background:var(--field);border:1px solid var(--edge);font-size:14px;container-type:inline-size}
+.craftRoster{background:var(--panel);border-radius:10px;padding:12px 14px;margin:6px 0 12px;display:grid;gap:8px}
+.craftRoster .craftTop a,.craftRoster summary{font-size:13px}
+.craftRoster details{border-top:1px solid var(--edge)}
+.craftRoster summary{padding:8px 0 2px}
+.craftRoster .craftLine{padding:6px 0;align-items:baseline}
+.craftRoster .craftLine>div{text-align:right}
+.craftRoster small{font-variant-numeric:tabular-nums}
 .craftFlow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin:8px 0;padding:12px 0;border-block:1px solid var(--edge)}
 .craftFlow:has(details[open]){grid-template-columns:1fr}
 .craftInput{padding:4px 0}
@@ -264,6 +271,11 @@ body:has(dialog[open]){overflow:hidden}
 .group h3{margin:0}
 .group .grow{flex-basis:120px}
 .group button{min-height:34px;padding:6px 12px}
+.group .row.skillRow{align-items:end;justify-content:start;gap:8px}
+.skillRow>span:empty,.skillRow [hidden]{display:none}
+.skillRow .craftIcon{margin:0 0 4px}
+.skillRow .grow{min-width:0;flex:2 1 150px}
+.skillRow .grow:nth-last-child(-n+3){flex:1 1 106px}
 .saveBar{position:sticky;bottom:-24px;background:var(--panel);align-items:center;padding:14px 0;border-top:1px solid var(--edge)}
 .saveBar .bad{flex:1 1 180px}
 @media(max-width:760px){

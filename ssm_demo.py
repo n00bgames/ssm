@@ -172,7 +172,9 @@ def roster(db):
         db.commit()
         profiles.save(db, USER["id"], {"profile": {
             "name": name, "age": age, "stage": "Adult", "society": TOWN,
-            "skills": [{"skill": skill, "level": "8"}, {"skill": "Cooking", "level": "4"}],
+            "skills": [{"skill": skill, "level": "8"}, {"skill": "Cooking", "level": "4"},
+                       {"skill": "Garden Lore", "skillKey": "garden", "level": "4"},
+                       {"skill": "Brewing", "skillKey": "brew", "level": "6" if site == SHOP else "2"}],
             "perks": [{"perk": "Early riser", "effect": "Enjoys morning shifts"}],
             "preferences": [{"preference": "Gardening", "details": "Medicinal herbs"}],
             "relationships": [{"name": friend, "relationship": "Best friend"}],
