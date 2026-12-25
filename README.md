@@ -4,6 +4,10 @@ An independent community project for the society-development MMO [SEED](https://
 
 The optional [Newsroom setup guide](NEWSROOM.md) covers private Discord intake, newspaper scans, in-character data stories and running your own relay. Only the Host can see sources or drafts.
 
+## Android companion
+
+The [Android WebView client](android/README.md) opens your live SSM installation with its existing sign-in, registration, demo and dashboard. It supports Android 8.0 and newer. Build it for your own HTTPS origin. Web updates appear the next time the site loads. The APK needs a network connection.
+
 ## Install on Windows or Linux
 
 Prerequisites: Git and a running Docker Engine/Docker Desktop with a recent Docker Compose v2 supporting `up --wait`. Download the platform installer from [n00bgames/ssm](https://github.com/n00bgames/ssm) or the SSM dashboard. Run it from a terminal, outside the install checkout.

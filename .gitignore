@@ -38,3 +38,16 @@ rust-core/target/
 HANDOFF.md
 EXPORT_FORMATS.md
 AGENTS.md
+*.jks
+*.keystore
+*.p12
+*.apk
+*.aab
+*.idsig
+android/.gradle/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
+android/*.iml
+android/app/*.iml

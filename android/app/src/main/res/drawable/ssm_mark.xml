@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="648" android:viewportHeight="648">
+    <!-- Same viewBox paths as brand/ssm-icon.svg, centered inside the adaptive icon safe area. -->
+    <group android:translateX="6" android:translateY="64">
+        <path android:fillColor="#FFC21A" android:pathData="M135 201A192 192 0 0 1 496 188C435 185 370 224 316 240C245 212 188 195 135 201Z"/>
+        <path android:fillColor="#FF8711" android:pathData="M131 217C193 200 254 231 374 273L322 282C249 271 192 273 131 302A192 192 0 0 1 131 217ZM332 246C387 226 452 194 500 200A192 192 0 0 1 508 289Q464 270 406 269Q380 267 332 246Z"/>
+        <path android:fillColor="#99C736" android:pathData="M133 312Q206 274 311 286C229 302 199 330 279 353C381 382 354 419 237 434A192 192 0 0 1 133 312ZM506 299C442 270 347 284 307 307C286 320 309 328 339 335C462 362 454 409 355 448A192 192 0 0 0 506 299Z"/>
+    </group>
+</vector>
