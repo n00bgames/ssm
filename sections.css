@@ -1,4 +1,17 @@
 [hidden],.hidden{display:none!important}
+.healthView>h2{margin:24px 0 8px;font-size:23px}
+.healthView>.muted{margin:0 0 18px}
+.healthView .panel label,.healthView .panel h3{margin:18px 0 10px}
+.healthView .row label{margin:0}
+.healthView .metric strong{color:var(--text)}
+.healthView .metric:first-child strong{color:var(--sun)}
+.healthView .panel .muted{font-size:14px}
+.healthReadout{color:var(--sun);font-weight:600}
+.healthView .salesCards{grid-template-columns:repeat(3,minmax(0,1fr))}
+.clinicalColumns{display:grid;grid-template-columns:1fr 1.15fr;gap:18px}
+.clinicalColumns h2{margin-bottom:6px}
+@media(max-width:1050px){.clinicalColumns{display:block}}
+@media(max-width:510px){.healthView .salesCards{grid-template-columns:1fr 1fr}}
 .pending{display:block;color:var(--sun);margin:6px 0}
 .uploader small:empty,#editor small:empty{display:none}
 .uploader .photo{width:80px}

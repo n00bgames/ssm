@@ -71,7 +71,7 @@ function transactionPage(report,point,key,offset,signal){
   return api('/api/chart-transactions?'+args,{signal});
 }
 
-function openDay(report,point,previous,key){
+function openDay(report,point,previous,key,detail){
   const dialog=$('chartDialog'), title=el('h2',report.entity+' · '+labelFor(report.entity_kind));
   title.id='chartTitle';
   const close=button('Close',()=>dialog.close());
@@ -80,6 +80,10 @@ function openDay(report,point,previous,key){
   const controller=new AbortController();
   dialog.onclose=()=>controller.abort();
   dialog.showModal();
+  if(detail){
+    content.append(detail(point,key,true));
+    return;
+  }
   if(!financeLabels[key]){
     content.append(note('Society snapshot · Sim hour '+point.sim_hour));
     return;
@@ -104,7 +108,7 @@ function openDay(report,point,previous,key){
 }
 
 // The preview is anchored to the plotted point. It never intercepts pointer movement.
-function inspectChart(frame,canvas,rows,key,report){
+function inspectChart(frame,canvas,rows,key,report,detail){
   const guide=el('div',undefined,'dayGuide'), dot=el('i'), tip=el('div',undefined,'pointTip');
   guide.append(dot);
   tip.role='status';
@@ -129,6 +133,10 @@ function inspectChart(frame,canvas,rows,key,report){
     tip.replaceChildren(pointHeading(point,rows[i-1],key));
     const maxLeft=frame.clientWidth-tip.offsetWidth;
     tip.style.left=Math.max(0,Math.min(maxLeft,x>frame.clientWidth/2?x-tip.offsetWidth-16:x+16))+'px';
+    if(detail){
+      tip.append(detail(point,key,false));
+      return;
+    }
     if(!financeLabels[key]){
       tip.append(el('small','Society snapshot · Sim hour '+point.sim_hour));
       return;
@@ -165,7 +173,7 @@ function inspectChart(frame,canvas,rows,key,report){
   }
   function open(i){
     hide();
-    openDay(report,rows[i],rows[i-1],key);
+    openDay(report,rows[i],rows[i-1],key,detail);
   }
   canvas.tabIndex=0;
   canvas.onpointermove=e=>{if(plot&&e.pointerType!=='touch')showPoint(nearest(e))};
@@ -188,7 +196,7 @@ function inspectChart(frame,canvas,rows,key,report){
   return axes=>{hide();plot=axes};
 }
 
-function chart(rows,key,report){
+function chart(rows,key,report,detail){
   const box=el('div'), canvas=el('canvas'), legend=el('div',undefined,'chartLegend');
   const valid=r=>r[key]!=null&&Number.isFinite(Number(r[key]));
   const data=rows.filter(valid);
@@ -220,7 +228,7 @@ function chart(rows,key,report){
   const frame=el('div',undefined,'chartFrame');
   frame.append(canvas);
   box.append(legend,frame);
-  const setAxes=inspectChart(frame,canvas,rows,key,report);
+  const setAxes=inspectChart(frame,canvas,rows,key,report,detail);
   function draw(){
     const width=canvas.clientWidth, height=240;
     if(!width)return;
@@ -270,7 +278,7 @@ function chart(rows,key,report){
       move=false;
     }
     ctx.stroke();
-    if(data.length<=40){
+    if(data.length<=40||data.length<rows.length){
       ctx.fillStyle=ctx.strokeStyle;
       for(const r of data){
         ctx.beginPath();ctx.arc(X(r.sim_day),Y(r[key]),3.5,0,Math.PI*2);ctx.fill();

@@ -352,7 +352,8 @@ function reportPage(kind,prefer){
   });
   state.tab='Overview';
   for(const tab of $('tabs').children){
-    tab.hidden=kind==='business'&&tabs.slice(2,5).includes(tab.textContent);
+    const societyOnly=['Population & economy','Workforce & needs','Healthcare','Resources'];
+    tab.hidden=kind==='business'?societyOnly.includes(tab.textContent):tab.textContent==='Medical sales';
   }
   show('reports',true);
   show('rangePanel',state.entities.length>0);

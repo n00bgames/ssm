@@ -405,6 +405,90 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.request(path+"expenditure", self.host)["count"], 1)
         self.assertEqual(self.request(path+"income", self.host)["count"], 28)
 
+    def test_healthcare_last_snapshots_and_daily_flows(self):
+        self.create()
+        tables = {k: [] for k in STATISTICS}
+        tables["resources"] = [(2400, 100, "stock", "Bandage", 90),
+                               (2401, 100, "stock", "Bandage", 7),
+                               (2402, 100, "made", "Bandage", 8),
+                               (2403, 100, "used", "Bandage", 3),
+                               (2403, 100, "used", "Bandage", 3),
+                               (2404, 100, "used", "Treated Wood", 1000),
+                               (2424, 101, "stock", "Oxygen Mask", 4),
+                               (2426, 101, "decayed", "Bandage", 2)]
+        tables["skills"] = [(2400, 100, "Medicine", 5, 1, 3),
+                            (2424, 101, "First Aid", 7, 3, 5), (2424, 101, "Cooking", 30, 2, 6)]
+        tables["mood_reasons"] = [(2400, 100, "CharacterHealth", -5, 9),
+                                  (2401, 100, "CharacterHealth", -2.5, 4),
+                                  (2424, 101, "Activities", -1, 1)]
+        self.request("/api/import?entity=Oak&kind=society&filename=stats-day101.zip", self.host, archive(tables))
+        url = "/api/healthcare?entity=Oak&kind=society"
+        self.request(url, status=401)
+        self.request("/healthcare.js", status=401)
+        self.rule("role:citizen", "society", {"reports.post": "allow"})
+        self.request(url, self.user, status=403)
+        self.rule("role:citizen", "society", {"reports.view": "allow"})
+        data = self.request(url, self.user)
+        self.assertEqual(data["stock_hour"], 2424)
+        self.assertEqual(data["supplies"], [{"Supply": "Bandage", "Used": 6, "Made": 8, "Decayed": 2},
+                                            {"Supply": "Oxygen Mask", "Stock": 4}])
+        self.assertEqual(data["days"][0]["items"]["Bandage"]["Stock"], 7)
+        self.assertEqual(data["days"][0]["MoodImpact"], -2.5)
+        self.assertEqual(data["days"][0]["HealthThoughts"], 4)
+        self.assertIsNone(data["days"][1]["MoodImpact"])
+        self.assertEqual([s["skill"] for s in data["skills"]], ["First Aid"])
+        first = self.request(url+"&end=2423", self.user)
+        self.assertEqual(first["stock_hour"], 2401)
+        self.assertEqual(first["supplies"][0]["Stock"], 7)
+        self.assertEqual(first["skills"][0]["skill"], "Medicine")
+        empty = self.request(url+"&start=2500", self.user)
+        self.assertEqual(empty["days"], [])
+        self.assertEqual(empty["sellers"], [])
+        self.request(url+"&start=2500&end=2400", self.user, status=400)
+
+    def test_healthcare_gross_units_by_authorized_seller(self):
+        self.create()
+        url = "/api/healthcare?entity=Oak&kind=society"
+        business = url.replace("society", "business")
+        # Repeated purchases are real occurrences. Shipping, tax, cancellation,
+        # non-medical sales and outgoing purchases do not increase units sold.
+        tx = [(4800, 200, "in", 10, "Item Purchase", "A", "B", "Bandage", 7, "completed")]*2
+        tx += [(4800, 200, "in", 12, "Item Purchase", "A", "B", "Cold Compress", "", "completed"),
+               (4800, 200, "out", 6, "Item Purchase", "A", "B", "Antibiotics", 2, "completed"),
+               (4800, 200, "in", 2, "Export Tax", "A", "B", "Bandage", 7, "completed"),
+               (4800, 200, "in", 2, "Local Delivery", "A", "B", "Bandage", 7, "completed"),
+               (4800, 200, "in", 5, "Item Purchase", "A", "B", "First Aid Manual", 3, "completed"),
+               (4800, 200, "in", 4, "Item Purchase", "A", "B", "Bandage", 7, "cancelled")]
+        payload = archive({"transactions": tx, "categories": [("Item Purchase", 41, 6),
+                           ("Export Tax", 2, 0), ("Local Delivery", 2, 0)],
+                           "balance": [(4800, 200, 139, 45, 6)]})
+        path = "/api/import?entity=Oak&kind=business&filename=finance-day200.zip"
+        self.request(path, self.host, payload)
+        self.request(path, self.host, payload)
+        self.request("/api/business/society", self.host, {"entity": "Oak", "society": "Oak"})
+        self.rule("role:citizen", "society", {"reports.view": "allow"})
+        self.rule("role:citizen", "business", {"reports.post": "allow"})
+        restricted = self.request(url, self.user)
+        self.assertEqual(len(restricted["sellers"]), 1)
+        self.assertEqual(restricted["sellers"][0]["Sold"], 0)
+        self.assertEqual(restricted["supplies"], [])
+        self.assertTrue(restricted["days"][0]["finance"])
+        self.assertEqual(restricted["days"][0]["sales"], [])
+        self.request(business, self.user, status=403)
+        self.rule("role:citizen", "business", {"reports.view": "allow"})
+        visible = self.request(url, self.user)
+        seller = visible["sellers"][1]
+        self.assertEqual((seller["Sold"], seller["Sales"], seller["Revenue"], seller["MissingQty"]),
+                         (14, 3, 32, 1))
+        self.assertEqual([s["Supply"] for s in visible["supplies"]], ["Bandage", "Cold Compress"])
+        self.assertEqual(visible["days"][-1]["items"]["Bandage"]["Sold"], 14)
+        self.assertNotIn("Sold", visible["supplies"][1])
+        self.assertEqual(self.request(business, self.user)["sellers"], [seller])
+        self.assertEqual(self.request(business+"&end=4799", self.user)["supplies"], [])
+        self.assertEqual(self.request(business+"&start=4800", self.user)["sellers"][0]["Sold"], 14)
+        self.request("/api/business/society", self.host, {"entity": "Oak", "society": None})
+        self.assertEqual(self.request(url, self.user)["supplies"], [])
+
     def test_view_scope_and_overrides(self):
         self.create()
         self.assertEqual(self.request("/api/entities", self.user), [])
