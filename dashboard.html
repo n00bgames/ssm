@@ -227,6 +227,7 @@ a{color:var(--sun);text-underline-offset:3px}
 </main>
 <dialog id="editor" aria-labelledby="editorTitle"></dialog>
 <dialog id="deleteDialog" aria-labelledby="deleteTitle"></dialog>
+<dialog id="chartDialog" aria-labelledby="chartTitle"></dialog>
 <script>
 const $=id=>document.getElementById(id), fmt=n=>n==null?'—':typeof n==='number'?Intl.NumberFormat('en-US',{maximumFractionDigits:3}).format(n):String(n);
 const state={entities:[],data:null,tab:'Overview',offset:0};
@@ -396,86 +397,6 @@ if(action)r.append(el('th','Action'));
 function draw(data){body.replaceChildren();for(let item of data){let tr=el('tr');if(action){const cell=el('td');cell.append(action(item));tr.append(cell)}for(let key of keys){let v=item[key];tr.append(el('td',fmt(v),typeof v==='number'?'num':''))}body.append(tr)}}
 keys.forEach(key=>{let th=el('th',key.replaceAll('_',' '));if(typeof rows[0][key]==='number')th.className='num';th.onclick=()=>{direction*=-1;draw([...rows].sort((a,b)=>direction*(typeof a[key]==='number'&&typeof b[key]==='number'?a[key]-b[key]:String(a[key]??'').localeCompare(String(b[key]??'')))))};r.append(th)});head.append(r);t.append(head,body);w.append(t);draw(rows);return w}
 function cards(items){let c=el('div',undefined,'cards');for(let [name,value,sub] of items){let x=el('div',undefined,'metric');let tone='';if(value!=null&&value!==0){if(name==='Income')tone='good';if(name==='Expenditure')tone='bad';if(name==='Net cash flow'||name==='Net flow')tone=value<0?'bad':'good'}x.append(el('small',name),el('strong',fmt(value),tone),el('small',sub||''));c.append(x)}return c}
-function chart(rows,key,xkey='sim_day'){
-  const box=el('div'), canvas=el('canvas'), legend=el('div',undefined,'chartLegend');
-  const valid=r=>r[key]!=null&&Number.isFinite(Number(r[key]));
-  const data=rows.filter(valid);
-  if(!data.length){
-    box.append(el('p','No observations','muted'));
-    return box;
-  }
-  let low=Infinity,high=-Infinity,mean=0;
-  data.forEach((r,i)=>{
-    const value=Number(r[key]);
-    low=Math.min(low,value);
-    high=Math.max(high,value);
-    mean+=(value-mean)/(i+1);
-  });
-  const constant=low===high;
-  const pad=Math.max(1,Math.abs(mean)*.01);
-  const ymin=constant?mean-pad:low, ymax=constant?mean+pad:high;
-  const colors=['#ff605b','#ff962f','#ffdf45','#86ddff','#558cff','#a6ed83','#30ce64'];
-  const mid=constant ? 0.5 : Math.max(0,Math.min(1,(mean-low)/(high-low)));
-  const stops=[0,mid/3,2*mid/3,mid,mid+(1-mid)/3,mid+2*(1-mid)/3,1];
-  const swatch=el('span',undefined,'meanScale');
-  swatch.style.background=constant?colors[3]:'linear-gradient(to right,'+
-    colors.map((color,i)=>color+' '+(stops[i]*100)+'%').join(',')+')';
-  legend.append(swatch,el('span','Mean '+fmt(mean)));
-  canvas.setAttribute('role','img');
-  canvas.setAttribute('aria-label',key+' · minimum '+fmt(low)+' · mean '+fmt(mean)+' · maximum '+fmt(high));
-  box.append(legend,canvas);
-  requestAnimationFrame(()=>{
-    const width=canvas.clientWidth||600, height=240;
-    canvas.width=width*devicePixelRatio;
-    canvas.height=height*devicePixelRatio;
-    const ctx=canvas.getContext('2d');
-    ctx.scale(devicePixelRatio,devicePixelRatio);
-    const style=getComputedStyle(canvas), color=name=>style.getPropertyValue('--'+name).trim();
-    ctx.font='11px system-ui';
-    const ticks=Array.from({length:5},(_,i)=>ymin+(ymax-ymin)*i/4);
-    const L=Math.min(width*.36,Math.max(48,...ticks.map(v=>ctx.measureText(fmt(v)).width+14)));
-    const R=width-18,T=18,B=height-32;
-    const xmin=data[0][xkey],xmax=data.at(-1)[xkey];
-    const X=x=>xmin===xmax?(L+R)/2:L+(x-xmin)/(xmax-xmin)*(R-L);
-    const Y=y=>B-(y-ymin)/(ymax-ymin)*(B-T);
-    function horizontal(value){
-      ctx.beginPath();ctx.moveTo(L,Y(value));ctx.lineTo(R,Y(value));ctx.stroke();
-    }
-    ctx.fillStyle=color('muted');ctx.strokeStyle=color('grid');
-    for(const y of ticks){
-      horizontal(y);
-      ctx.fillText(fmt(y),2,Y(y)+4,L-8);
-    }
-    ctx.textAlign='center';
-    ctx.fillText(String(xmin),X(xmin),B+20);
-    if(xmin!==xmax)ctx.fillText(String(xmax),R,B+20);
-    const gradient=ctx.createLinearGradient(0,B,0,T);
-    stops.forEach((offset,i)=>gradient.addColorStop(offset,colors[i]));
-    ctx.strokeStyle=colors[3];
-    ctx.setLineDash([5,5]);ctx.globalAlpha=.62;
-    horizontal(mean);
-    ctx.setLineDash([]);ctx.globalAlpha=1;
-    ctx.strokeStyle=constant?colors[3]:gradient;
-    ctx.lineWidth=3;ctx.lineJoin='round';ctx.lineCap='round';
-    ctx.beginPath();
-    let move=true;
-    for(const r of rows){
-      if(!valid(r)){move=true;continue}
-      if(move)ctx.moveTo(X(r[xkey]),Y(r[key]));
-      else ctx.lineTo(X(r[xkey]),Y(r[key]));
-      move=false;
-    }
-    ctx.stroke();
-    if(data.length<=40){
-      ctx.fillStyle=ctx.strokeStyle;
-      for(const r of data){
-        ctx.beginPath();ctx.arc(X(r[xkey]),Y(r[key]),3.5,0,Math.PI*2);ctx.fill();
-      }
-    }
-  });
-  return box;
-}
-function metricChart(rows,keys,title,xkey='sim_day'){let d=el('div'),sel=el('select'),slot=el('div');for(let key of keys){let o=el('option',key);o.value=key;sel.append(o)}d.append(sel,slot);function refresh(){slot.replaceChildren(chart(rows,sel.value,xkey))}sel.onchange=refresh;refresh();return panel(title,d)}
 function render(){let d=state.data,f=d.finance,s=d.society,target=$('content');target.replaceChildren();for(let b of $('tabs').children)b.classList.toggle('active',b.textContent===state.tab);let balance=f.latest_balance[0]?.closing_balance;let hasFinance=d.coverage.some(r=>r.report_kind==='finance');if(!hasFinance&&['Overview','Finances'].includes(state.tab))target.append(panel('Finance coverage',el('p','No finance exports for this entity. Finance totals below are empty, not measured zero.','muted')));
 if(state.tab==='Overview'){target.append(cards([['Latest balance',balance,'Last observed snapshot'],['Income',f.income],['Expenditure',f.expenditure],['Net cash flow',f.net],['Transactions',f.transactions],['Population',s.series.at(-1)?.PopulationCount]]));target.append(metricChart(f.by_tau,['net','income','expenditure','events'],'Financial flow by tau'));if(s.series.length)target.append(metricChart(s.series,Object.keys(s.metric_changes),'Society metric history'));target.append(panel('Report coverage',table(d.coverage.map(({hash,...r})=>r))))}
 if(state.tab==='Finances'){target.append(cards([['Opening balance',f.opening_balance],['Closing balance',balance],['Income',f.income],['Expenditure',f.expenditure],['Net flow',f.net],['Active taus',f.active_taus]]),metricChart(f.by_tau,['income','expenditure','net','events'],'Cash flow history'),metricChart(f.balance_by_tau,['closing_balance'],'Last observed balance per tau'));for(let [title,key] of [['Categories','by_category'],['Cash flow per tau','by_tau'],['Counterparties','counterparties'],['Resource transactions & weighted unit value','resource_trades'],['Unit values by tau and resource','resource_prices_by_tau'],['Transaction status','status']])target.append(panel(title,table(f[key])))}
@@ -568,4 +489,4 @@ $('deployUpdate').onclick=async()=>{
   catch(e){$('updateStatus').textContent=e.message;$('checkUpdate').disabled=false}
 };
 
-</script><script src="/sections.js"></script></body></html>
+</script><script src="/charts.js"></script><script src="/sections.js"></script></body></html>
