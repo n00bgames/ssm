@@ -101,6 +101,25 @@ class AccessTests(unittest.TestCase):
         self.request("/demo"+icon+key, self.host, status=404)
         self.request(icon+"..%2Fdb.sqlite3", self.user, status=404)
 
+    def test_skill_roster_private_and_demo_separate(self):
+        self.create()
+        url = "/api/profiles?view=skills"
+        self.request(url, status=401)
+        skills = [{"skill": "Legacy", "level": "beginner"},
+                  {"skill": "Gardening", "level": "0", "skillKey": "green"}]
+        profile = {"name": "Fern", "skills": skills, "notes": "Do not include"}
+        self.request("/api/seedlings", self.user, {"profile": profile})
+        self.assertEqual(self.request(url, self.user), [{"name": "Fern", "skills": skills}])
+        self.assertEqual(self.request(url, self.host), [])
+        self.assertEqual(self.request("/api/profiles", self.user)["seedlings"][0]["profile"]["skills"], skills)
+        demo = self.request("/demo"+url, self.user)
+        self.assertEqual({p["name"] for p in demo}, {"Mira Vale", "Sage Reed"})
+        self.assertEqual({s["level"] for p in demo for s in p["skills"]
+                          if s.get("skillKey") == "brew"}, {"2", "6"})
+        for invalid in ("", "-2", "2.5", "high"):
+            bad = {"name": "Test", "skills": [skills[1] | {"level": invalid}]}
+            self.request("/api/seedlings", self.user, {"profile": bad}, 400)
+
     def test_shared_scheduler_dictionary_and_private_blocks(self):
         self.create()
         p = dict(activityTagId=21, skillId=21, needId=0, interestId=0, resourceId=9, threshold=-1)

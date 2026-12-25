@@ -1,7 +1,34 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {craftBatch,craftTime,skillPath,indexCrafting}=require('./crafting.js');
+const {craftBatch,craftTime,skillPath,indexCrafting,skillLevels,matchRecipe}=require('./crafting.js');
+
+const catalog=indexCrafting({items:{},recipes:[],skills:{
+  A:{name:'Garden Lore',max:30},B:{name:'Brewing',parent:'A',level:3,max:20},
+  C:{name:'Blending',parent:'B',level:8,max:10},D:{name:'Other',max:10},E:{name:'Other',max:20}
+}});
+test('use stable keys and unambiguous legacy names, never guess invalid levels',()=>{
+  const records=[{skill:'  GARDEN   lore ',level:'03'},{skill:'Old name',skillKey:'B',level:'0'},
+    {skill:'Other',level:'6'},{skill:'Blending',skillKey:'retired',level:'7'}];
+  assert.deepEqual([...skillLevels(catalog,records)],[['A',3],['B',0]]);
+  for(const level of ['',null,'novice','1.5','-5','11','2e0']){
+    assert.equal(skillLevels(catalog,[{skill:'Blending',level}]).size,0);
+  }
+  assert.equal(skillLevels(catalog,[{skill:'Brewing',level:'6'},{skill:'Brewing',level:'4'}]).get('B'),null);
+});
+test('compare each recipe step against every prerequisite, including zero-level unlocks',()=>{
+  const people=[{name:'Ready',levels:new Map([['A',3],['B',9],['C',2]])},
+    {name:'Learning',levels:new Map([['A',1],['C',2]])}];
+  const gaps=[{key:'A',required:3,current:1},{key:'B',required:8,current:undefined}];
+  assert.deepEqual(matchRecipe(catalog.skills,{skill:'C',level:2},people),
+    {ready:['Ready'],learning:[{name:'Learning',gaps}]});
+  assert.deepEqual(matchRecipe(catalog.skills,{skill:'B',level:0},people),
+    {ready:['Ready'],learning:[{name:'Learning',gaps:[gaps[0]]}]});
+  assert.deepEqual(matchRecipe(catalog.skills,{skill:'A',level:0},[{name:'New',levels:new Map()}]).ready,['New']);
+  for(const recipe of [{},{skill:'C',level:null},{skill:'C',level:11},{skill:'gone',level:1}]){
+    assert.equal(matchRecipe(catalog.skills,recipe,people),null);
+  }
+});
 
 test('whole batches, coproducts and bonus rolls',()=>{
   const r={inputs:[['A',4]],outputs:[['B',6,100],['B',1,30],['C',2,100]]};

@@ -1,6 +1,6 @@
 'use strict';
 
-let profiles, owners, current, preferred, host, routeId=0;
+let profiles, owners, current, preferred, host, profileCatalog, routeId=0;
 state.request=0;
 const sections=[...$('sections').querySelectorAll('a')].filter(a=>!demoMode||a.hash!=='#settings');
 const groupFields={
@@ -525,6 +525,12 @@ function roster(){
         };
       }else for(const item of p[key]){
         const line=note('');
+        const match=key==='skills'&&profileCatalog&&profileSkill(profileCatalog,item);
+        if(match&&match.level!==null){
+          line.append(skillAnchor(match.key,match.skill,match.level));
+          details.append(line);
+          continue;
+        }
         for(const field of fields){
           if(!item[field])continue;
           if(line.textContent)line.append(' · ');
@@ -565,6 +571,73 @@ function chooseSeedling(business){
   dialog.append(button('+ New Seedling',()=>{dialog.close();editSeedling(null,business)},'primary'),
     button('Cancel',()=>dialog.close()));
   dialog.showModal();
+}
+function skillEditor(entries,profile,catalog){
+  const box=el('section',undefined,'group'), list=el('div'), rows=new Map();
+  const choices=catalog?[...catalog.skills].sort((a,b)=>a[1].name.localeCompare(b[1].name)):[];
+  function add(entry={}){
+    const match=entry.skill&&catalog&&profileSkill(catalog,entry);
+    const selected=match&&match.level!==null?match.key:'';
+    const line=row(), preview=el('span'), picker=el('select'), levels=el('select');
+    picker.required=true;
+    option(picker,'','Choose a skill');
+    for(const [key,skill] of choices){
+      const unique=catalog.names.get(skillName(skill.name));
+      option(picker,key,unique?skill.name:skill.name+' · '+key);
+    }
+    option(picker,'custom','Enter manually');
+    picker.value=selected||(!choices.length||entry.skill?'custom':'');
+    const name=el('input'), level=el('input');
+    name.maxLength=level.maxLength=256;
+    name.value=entry.skill||'';level.value=entry.level||'';
+    const pickLabel=labeled('Skill',picker), nameLabel=labeled(choices.length?'Custom skill':'Skill',name);
+    const levelLabel=labeled('Level',levels), manualLevel=labeled('Level',level);
+    pickLabel.hidden=!choices.length;
+    function update(){
+      const manual=picker.value==='custom', skill=catalog?.skills.get(picker.value);
+      nameLabel.hidden=manualLevel.hidden=name.disabled=level.disabled=!manual;
+      name.required=manual;
+      levelLabel.hidden=manual;
+      levels.disabled=!skill;
+      levels.required=Boolean(skill);
+      levels.replaceChildren();
+      option(levels,'','Choose level');
+      preview.replaceChildren();
+      if(skill){
+        illustrate(preview,skill,32);
+        for(let i=0;i<=skill.max;i++)option(levels,i,i);
+        if(picker.value===selected)levels.value=String(match.level);
+      }
+    }
+    picker.onchange=update;
+    update();
+    const remove=button('×',()=>{rows.delete(line);line.remove()});
+    remove.setAttribute('aria-label','Remove skill');
+    line.classList.add('skillRow');
+    line.append(preview,pickLabel,nameLabel,levelLabel,manualLevel,remove);
+    list.append(line);
+    rows.set(line,()=>{
+      if(picker.value!=='custom')return {skillKey:picker.value,skill:catalog.skills.get(picker.value).name,level:levels.value};
+      if(!selected&&entry.skillKey&&name.value===entry.skill&&level.value===entry.level)return entry;
+      return {skill:name.value,level:level.value};
+    });
+  }
+  box.append(row(el('h3','Skills'),button('+ Add skill',()=>add())),
+    el('small',choices.length?'Select a skill and its current level to compare recipes in Crafting.':
+      'Catalog unavailable. You can still record skills manually.'),list);
+  for(const entry of entries)add(entry);
+  function collect(){
+    profile.skills=[...rows.values()].map(read=>read());
+    if(!catalog)return;
+    const seen=new Set();
+    for(const entry of profile.skills){
+      const match=profileSkill(catalog,entry);
+      if(!match)continue;
+      if(seen.has(match.key))throw Error('Keep one level for '+match.skill.name+' in Skills.');
+      seen.add(match.key);
+    }
+  }
+  return {box,collect};
 }
 function groupEditor(key,fields,entries,profile){
   const box=el('section',undefined,'group'), list=el('div');
@@ -656,7 +729,7 @@ function editSeedling(s,business,scheduleOnly=false,selectedEvent){
     if(key==='schedules'||scheduleOnly)continue;
     const entries=[...(p[key]||[])];
     if(key==='businesses'&&business)entries.push({business});
-    const group=groupEditor(key,keys,entries,profile);
+    const group=key==='skills'?skillEditor(entries,profile,profileCatalog):groupEditor(key,keys,entries,profile);
     form.append(group.box);groups.push(group);
   }
   form.append(schedule.box);
@@ -730,9 +803,10 @@ async function refresh(name,kind){
     return showEntityProfile(id,current,directoryKind,target);
   }
   const result=await Promise.all([api('/api/profiles'),api('/api/entities'),
-    host&&current==='businesses'?api('/api/admin/owners'):null]);
+    host&&current==='businesses'?api('/api/admin/owners'):null,
+    current==='seedlings'||current==='businesses'?getCrafting().catch(()=>null):null]);
   if(id!==routeId)return;
-  [profiles,state.allEntities,owners]=result;
+  [profiles,state.allEntities,owners,profileCatalog]=result;
   $('mini').replaceChildren(photo(session.user.username,profiles.avatar&&picture('avatar')));
   if(directoryKind){
     $('directory').hidden=false;

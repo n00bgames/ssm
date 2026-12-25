@@ -225,6 +225,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     return self.js({"error": "Unable to read the crafting catalog."}, 503)
                 return self.send(data, "application/json")
             if path == "/api/profiles":
+                if p.get("view") == "skills":
+                    return self.js(profiles.skill_roster(db, user))
                 details = profiles.details(db, user)
                 if catalog is demo_showcase:
                     for item in details["businesses"]:

@@ -15,7 +15,53 @@ function indexCrafting(data){
     if(recipe.skill)add(unlocks,recipe.skill,recipe);
   }
   for(const [key,item] of items)if(item.book)add(books,item.book.skill,key);
-  return {items,skills,made,used,machines,unlocks,books,version:data.version,count:data.recipes.length};
+  const names=new Map();
+  for(const [key,skill] of skills){
+    const name=skillName(skill.name);
+    names.set(name,names.has(name)?null:key);
+  }
+  return {items,skills,names,made,used,machines,unlocks,books,version:data.version,count:data.recipes.length};
+}
+
+const skillName=name=>name.trim().replace(/\s+/g,' ').toLowerCase();
+function profileSkill(c,entry){
+  // Only fall back to names for profiles created before stable keys were saved.
+  const key=entry.skillKey??c.names.get(skillName(entry.skill));
+  const skill=c.skills.get(key);
+  if(!skill)return null;
+  const raw=String(entry.level??'').trim(), n=Number(raw);
+  const level=/^\d+$/.test(raw)&&Number.isSafeInteger(n)&&n>=0&&n<=skill.max?n:null;
+  return {key,skill,level};
+}
+
+function skillLevels(c,entries){
+  const levels=new Map();
+  for(const entry of entries){
+    const match=profileSkill(c,entry);
+    if(!match||match.level===null)continue;
+    const {key,level}=match;
+    // Conflicting legacy entries need review before claiming readiness.
+    levels.set(key,levels.has(key)&&levels.get(key)!==level?null:level);
+  }
+  return levels;
+}
+
+function matchRecipe(skills,recipe,roster){
+  const path=skillPath(skills,recipe.skill,recipe.level);
+  if(!path.length||skills.get(path[0][0])?.parent||path.some(([key,min])=>
+    !skills.has(key)||!Number.isInteger(min)||min<0||min>skills.get(key).max))return null;
+  const ready=[], learning=[];
+  for(const {name,levels} of roster){
+    const gaps=[];
+    for(const [key,required] of path){
+      const current=levels.get(key);
+      // A level-zero step needs no training. Still check every parent unlock.
+      if(required>0&&(current==null||current<required))gaps.push({key,current,required});
+    }
+    if(gaps.length)learning.push({name,gaps});
+    else ready.push(name);
+  }
+  return {ready,learning};
 }
 
 function skillPath(skills,key,level){
@@ -45,29 +91,47 @@ function craftTime(seconds,runs){
   return [Math.floor(n/3600)+'h',Math.floor(n%3600/60)+'m',n%60+'s'].filter(v=>!/^0[hms]$/.test(v)).join(' ');
 }
 
-if(typeof module!=='undefined')module.exports={indexCrafting,skillPath,craftBatch,craftTime};
+if(typeof module!=='undefined')module.exports={indexCrafting,skillPath,craftBatch,craftTime,profileSkill,skillLevels,matchRecipe};
+
+let pendingCatalog;
+async function getCrafting(){
+  try{
+    pendingCatalog??=api('/api/crafting').then(data=>data&&indexCrafting(data));
+    const catalog=await pendingCatalog;
+    if(!catalog)pendingCatalog=null;
+    return catalog;
+  }catch(error){
+    pendingCatalog=null;
+    throw error;
+  }
+}
+
+function illustrate(node,record,size=24){
+  if(!record?.icon)return node;
+  const img=el('img',undefined,'craftIcon');
+  img.width=img.height=size;
+  img.alt='';img.decoding='async';
+  if(size<64)img.loading='lazy';
+  img.onerror=()=>img.remove();
+  img.src=scopedUrl('/api/crafting/icon?id='+encodeURIComponent(record.icon));
+  node.prepend(img);
+  return node;
+}
+
+function skillAnchor(key,skill,level){
+  const params=new URLSearchParams({tab:'skills',key});
+  if(level!=null)params.set('level',level);
+  return illustrate(link(skill.name+(level==null?'':' '+level),'crafting?'+params),skill);
+}
 
 const craftingPage=(()=>{
   const tabs={items:'Items',machines:'Machines',skills:'Skill progression'};
   const filters=new Map();
-  let pending;
-  function href(tab,key,level){
+  function href(tab,key){
     const params=new URLSearchParams(key?{tab,key}:{tab});
-    if(level!=null)params.set('level',level);
     return 'crafting?'+params;
   }
   const count=n=>n.toLocaleString();
-  function illustrate(node,record,size=24){
-    if(!record?.icon)return node;
-    const img=el('img',undefined,'craftIcon');
-    img.width=img.height=size;
-    img.alt='';img.decoding='async';
-    if(size<64)img.loading='lazy';
-    img.onerror=()=>img.remove();
-    img.src=scopedUrl('/api/crafting/icon?id='+encodeURIComponent(record.icon));
-    node.prepend(img);
-    return node;
-  }
   const group=(...children)=>{
     const box=el('div',undefined,'craftGroup');
     box.append(...children);
@@ -84,9 +148,9 @@ const craftingPage=(()=>{
     return node;
   }
 
-  function details(c,tab,key,goal){
+  function details(c,tab,key,goal,roster){
     const {items,skills,made,used,machines,unlocks,books}=c;
-    const skillLink=(id,level)=>skills.has(id)?illustrate(link(skills.get(id).name+(level==null?'':' '+level),href('skills',id,level)),skills.get(id)):el('span',id||'Unspecified');
+    const skillLink=(id,level)=>skills.has(id)?skillAnchor(id,skills.get(id),level):el('span',id||'Unspecified');
     const itemLink=(id,n)=>illustrate(link((n!=null?count(n)+' × ':'')+items.get(id).name,href('items',id)),items.get(id));
     const path=(id,level)=>id?pieces(skillPath(skills,id,level).map(([s,l])=>skillLink(s,l)),' → '):note('No requirement listed');
     const where=r=>{
@@ -128,13 +192,47 @@ const craftingPage=(()=>{
       row.append(branch);
       return row;
     }
+    function comparison(r){
+      const box=el('section',undefined,'craftRoster'), top=el('div',undefined,'craftTop');
+      top.append(el('strong',demoMode?'Example Seedlings':'My Seedlings'),link(demoMode?'View profiles':'Edit skills','seedlings'));
+      box.append(top);
+      function message(text){
+        box.append(note(text));
+        return box;
+      }
+      if(!roster)return message('Could not load your Seedlings. Try refreshing.');
+      if(!roster.length)return message('Add a Seedling and record its skills to compare this recipe.');
+      const match=matchRecipe(skills,r,roster);
+      if(!match)return message('The catalog lacks a complete skill requirement for this recipe.');
+      const {ready,learning}=match;
+      box.append(el('div',ready.length?'Skills met · '+ready.join(', '):'No confirmed matches',ready.length?'good':'muted'));
+      if(learning.length){
+        const list=el('details');
+        list.open=learning.length<=4;
+        list.append(el('summary','Skills to learn or verify · '+learning.length));
+        for(const {name,gaps} of learning){
+          const steps=el('div');
+          for(const {key,current,required} of gaps){
+            const step=el('div');
+            const info=current===null?'conflicting levels':current===undefined?'unrecorded':'level '+current+' · +'+(required-current);
+            step.append(skillLink(key,required),el('small',' ('+info+')'));
+            steps.append(step);
+          }
+          list.append(line(name,steps));
+        }
+        box.append(list);
+      }
+      box.append(el('small','Skills for this step only. Check the workstation and supplies separately.'+
+        (r.level===0?' Level 0 needs no training once prerequisites are met.':'')));
+      return box;
+    }
     function recipeCard(r,id,target,ancestors){
       const {runs,total,guaranteed,inputs,outputs}=craftBatch(r,id,target);
       const box=el('article',undefined,'craftRecipe');
       const heading=el('div',undefined,'craftTop');
       heading.append(el('strong',count(runs)+(runs===1?' batch':' batches'),'good'),
         el('small','Recipe #'+r.id));
-      box.append(heading,line('Workstation',where(r)),line('Skill path',path(r.skill,r.level)));
+      box.append(heading,line('Workstation',where(r)),line('Skill path',path(r.skill,r.level)),comparison(r));
       if(!guaranteed)box.append(note('Chance output only. Showing a single batch.'));
       if(guaranteed&&total>target)box.append(note(count(total-target)+' extra from whole batches.'));
       const flow=el('div',undefined,'craftFlow'), left=el('div'), right=el('div');
@@ -229,25 +327,25 @@ const craftingPage=(()=>{
 
   return async function open(id,query){
     const root=$('crafting');
-    if(!pending)root.replaceChildren(note('Loading crafting data…'));
-    let c;
+    if(!pendingCatalog)root.replaceChildren(note('Loading crafting data…'));
+    const tab=Object.hasOwn(tabs,query.get('tab'))?query.get('tab'):'items';
+    let c,roster;
     try{
-      pending??=api('/api/crafting').then(data=>data&&indexCrafting(data));
-      c=await pending;
+      const [catalog,people]=await Promise.all([getCrafting(),
+        tab==='items'?api('/api/profiles?view=skills').catch(()=>null):null]);
+      c=catalog;
+      if(c&&people)roster=people.map(p=>({name:p.name,levels:skillLevels(c,p.skills)}));
     }catch(error){
-      pending=null;
       if(id===routeId)root.replaceChildren(note('Could not load crafting data. '+error.message));
       return;
     }
     if(id!==routeId)return;
     if(!c){
-      pending=null;
       root.replaceChildren(el('h2','Crafting'),note('This server has no game data installed yet.'));
       if(host)root.append(note('From the checkout, place the extracted data from TacoSeed in game_data and run the command below. Return to this page after installation.'),
         el('code','python ssm_crafting.py game_data --docker'));
       return;
     }
-    const tab=Object.hasOwn(tabs,query.get('tab'))?query.get('tab'):'items';
     const all=[...(tab==='skills'?c.skills:c.items)].filter(([,v])=>tab!=='machines'||v.machine)
       .sort((a,b)=>a[1].name.localeCompare(b[1].name));
     const requested=query.get('key'), filtersNow=filters.get(tab)||{q:'',category:'',only:false};
@@ -312,7 +410,7 @@ const craftingPage=(()=>{
       list.scrollTop=active.offsetTop-list.clientHeight/3;
       const level=query.get('level');
       const goal=tab==='skills'&&explicit===selected&&/^\d+$/.test(level)&&Number(level)<=chosen[1].max?Number(level):null;
-      const detail=details(c,tab,selected,goal);
+      const detail=details(c,tab,selected,goal,roster);
       grid.append(detail);
       document.title=chosen[1].name+' · Crafting · SSM';
       if(explicit&&requested===selected){

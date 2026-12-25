@@ -149,11 +149,17 @@ def validate(profile):
         clean[group] = []
         for entry in entries:
             allowed = set(keys)
+            if group == "skills":
+                allowed.add("skillKey")
             if group == "schedules":
                 allowed.update(("priorities", "location", "color", "invitees"))
             if not isinstance(entry, dict) or set(entry) - allowed:
                 raise ValueError(f"Invalid {group} entry.")
             record = {key: field(entry.get(key, ""), 256, i == 0) for i, key in enumerate(keys)}
+            if "skillKey" in entry:
+                record["skillKey"] = field(entry["skillKey"], 256, True)
+                if not (record["level"].isascii() and record["level"].isdigit()):
+                    raise ValueError("Choose a whole level for each catalog skill.")
             if "priorities" in entry:
                 record["priorities"] = validate_priorities(entry["priorities"])
             if "location" in entry:
@@ -216,14 +222,26 @@ def delete(db, uid, sid):
     return {"ok": True}
 
 
+def seedlings(db, uid):
+    rows = db.execute("""SELECT id,profile,portrait IS NOT NULL,updated FROM seedlings
+                         WHERE owner=? ORDER BY updated DESC,id DESC""", (uid,))
+    for sid, text, has_image, stamp in rows:
+        yield {"id": sid, "profile": json.loads(text), "portrait": bool(has_image), "updated": stamp}
+
+
+def skill_roster(db, user):
+    roster = []
+    for entry in seedlings(db, user["id"]):
+        profile = entry["profile"]
+        roster.append({"name": profile["name"], "skills": profile["skills"]})
+    return roster
+
+
 def details(db, user):
     uid = user["id"]
     email = db.execute("SELECT email FROM accounts WHERE id=?", (uid,)).fetchone()[0]
     avatar = bool(db.execute("SELECT 1 FROM avatars WHERE owner=?", (uid,)).fetchone())
-    rows = db.execute("""SELECT id,profile,portrait IS NOT NULL,updated FROM seedlings
-                         WHERE owner=? ORDER BY updated DESC,id DESC""", (uid,))
-    roster = [{"id": sid, "profile": json.loads(text), "portrait": bool(has_image), "updated": stamp}
-              for sid, text, has_image, stamp in rows]
+    roster = list(seedlings(db, uid))
     rights = auth.permissions(db, user)
     logos = {r[0] for r in db.execute("SELECT entity FROM society_logos")}
     names = visible(db, user, "society", rights)
