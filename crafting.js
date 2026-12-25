@@ -46,6 +46,10 @@ function skillLevels(c,entries){
   return levels;
 }
 
+function seedlingLabel(profile){
+  return profile.cultivator?profile.name+' ('+profile.cultivator+')':profile.name;
+}
+
 function matchRecipe(skills,recipe,roster){
   const path=skillPath(skills,recipe.skill,recipe.level);
   if(!path.length||skills.get(path[0][0])?.parent||path.some(([key,min])=>
@@ -334,7 +338,7 @@ const craftingPage=(()=>{
       const [catalog,people]=await Promise.all([getCrafting(),
         tab==='items'?api('/api/profiles?view=skills').catch(()=>null):null]);
       c=catalog;
-      if(c&&people)roster=people.map(p=>({name:p.name,levels:skillLevels(c,p.skills)}));
+      if(c&&people)roster=people.map(p=>({name:seedlingLabel(p),levels:skillLevels(c,p.skills)}));
     }catch(error){
       if(id===routeId)root.replaceChildren(note('Could not load crafting data. '+error.message));
       return;

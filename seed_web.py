@@ -22,12 +22,13 @@ import ssm_icons
 import ssm_update
 import ssm_deploy
 import ssm_profiles as profiles
+import ssm_scan
 import ssm_delete
 import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/scan.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -304,6 +305,10 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             self.js({"error": "Not found"}, 404)
 
         def write_api(self, db, user, path, p, token):
+            if path == "/api/scan":
+                return self.js(ssm_scan.scan(p["kind"], self.body(8 * 1024 * 1024)))
+            if path == "/api/cultivators":
+                return self.js(profiles.edit_cultivator(db, user["id"], self.json_body()))
             if path == "/api/business/society":
                 return self.js(profiles.assign_society(db, user, self.json_body()))
             if path == "/api/seedlings":

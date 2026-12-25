@@ -1,6 +1,20 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
+const {mergeScans}=require('./scan.js');
+
+test('combine repeated skills and flag conflicting readings for review',()=>{
+  const reading={skill:'Brewing',level:10};
+  assert.deepEqual(mergeScans('skills',[reading,{skill:' brewing ',level:null},reading]),[reading]);
+  assert.deepEqual(mergeScans('skills',[reading,{...reading,level:11},reading]),
+    [{skill:'Brewing',level:null,conflict:true}]);
+  assert.equal(reading.level,10);
+});
+test('merge a clipped block with its complete reading and preserve different weekdays',()=>{
+  const block={day:'Tuesday',start:7,end:10,activity:'Study'};
+  const other={...block,day:'Monday'};
+  assert.deepEqual(mergeScans('schedules',[{...block,end:null},block,other]),[block,other]);
+});
 const {craftBatch,craftTime,skillPath,indexCrafting,skillLevels,matchRecipe}=require('./crafting.js');
 
 const catalog=indexCrafting({items:{},recipes:[],skills:{

@@ -32,6 +32,9 @@ def initialize(db):
             profile TEXT NOT NULL, portrait BLOB,
             updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE INDEX IF NOT EXISTS seedlings_owner ON seedlings(owner);
+        CREATE TABLE IF NOT EXISTS cultivators(
+            owner INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            name TEXT NOT NULL, PRIMARY KEY(owner,name));
         CREATE TABLE IF NOT EXISTS schedule_names(
             kind TEXT NOT NULL, game_id INTEGER NOT NULL, name TEXT NOT NULL,
             updated_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
@@ -132,13 +135,63 @@ def update_schedule_names(db, uid, schedules, changes):
             db.execute("DELETE FROM schedule_names WHERE kind=? AND game_id=?", key)
 
 
+def cultivator_name(value):
+    name = field(value, 100)
+    if name and not name.isprintable():
+        raise ValueError("Use a single line for the Cultivator name.")
+    return name
+
+
+def cultivators(db, uid):
+    return sorted((r[0] for r in db.execute("SELECT name FROM cultivators WHERE owner=?", (uid,))),
+                  key=str.casefold)
+
+
+def remember_cultivator(db, uid, name, *, reuse=True):
+    names = cultivators(db, uid)
+    for existing in names:
+        if name.casefold() == existing.casefold():
+            if reuse:
+                return existing
+            raise ValueError("That Cultivator is already saved.")
+    if len(names) >= 100:
+        raise ValueError("You can save up to 100 Cultivators.")
+    db.execute("INSERT INTO cultivators(owner,name) VALUES(?,?)", (uid, name))
+    return name
+
+
+def edit_cultivator(db, uid, data):
+    previous = cultivator_name(data.get("previous", ""))
+    name = cultivator_name(data["name"])
+    if not name and (not previous or data.get("remove") is not True):
+        raise ValueError("Enter a Cultivator name.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if previous:
+            if not db.execute("DELETE FROM cultivators WHERE owner=? AND name=?", (uid, previous)).rowcount:
+                raise ValueError("Cultivator not found. Refresh the page.")
+            for entry in list(seedlings(db, uid)):
+                profile = entry["profile"]
+                if profile.get("cultivator") != previous:
+                    continue
+                if not name:
+                    raise ValueError("Reassign or clear this Cultivator’s Seedlings first.")
+                profile["cultivator"] = name
+                db.execute("UPDATE seedlings SET profile=?,updated=CURRENT_TIMESTAMP WHERE owner=? AND id=?",
+                           (validate(profile), uid, entry["id"]))
+        if name:
+            remember_cultivator(db, uid, name, reuse=False)
+    return {"ok": True}
+
+
 def validate(profile):
-    if not isinstance(profile, dict) or set(profile) - {"name", "age", "stage", "society", "notes", *GROUPS}:
+    if not isinstance(profile, dict) or set(profile) - {"name", "cultivator", "age", "stage", "society", "notes", *GROUPS}:
         raise ValueError("Unrecognized Seedling fields. Use an exported SSM profile.")
     age = profile.get("age")
     if age is not None and (type(age) not in (int, float) or not math.isfinite(age) or age < 0 or age > 1e9):
         raise ValueError("Age must be a nonnegative number or blank.")
     clean = {"name": field(profile.get("name", ""), 100, True), "age": age,
+             "cultivator": cultivator_name(profile.get("cultivator", "")),
              "stage": field(profile.get("stage", ""), 80),
              "society": field(profile.get("society", ""), 256),
              "notes": field(profile.get("notes", ""), 4000)}
@@ -193,6 +246,11 @@ def save(db, uid, data):
             previous = {b["business"] for b in json.loads(row[0])["businesses"]}
         owned = {r[0] for r in db.execute("SELECT entity FROM business_links WHERE owner=?", (uid,))}
         saved = json.loads(profile)
+        if saved["cultivator"]:
+            canonical = remember_cultivator(db, uid, saved["cultivator"])
+            if canonical != saved["cultivator"]:
+                saved["cultivator"] = canonical
+                profile = validate(saved)
         for entry in saved["businesses"]:
             if entry["business"] not in owned | previous:
                 raise ValueError("Choose a business linked to your account.")
@@ -233,7 +291,8 @@ def skill_roster(db, user):
     roster = []
     for entry in seedlings(db, user["id"]):
         profile = entry["profile"]
-        roster.append({"name": profile["name"], "skills": profile["skills"]})
+        roster.append({"name": profile["name"], "skills": profile["skills"],
+                       "cultivator": profile.get("cultivator", "")})
     return roster
 
 
@@ -264,6 +323,7 @@ def details(db, user):
     names = {f"{kind}:{gid}": name for kind, gid, name in db.execute(
         "SELECT kind,game_id,name FROM schedule_names")}
     return {"email": email, "avatar": avatar, "seedlings": roster, "submissions": submissions,
+            "cultivators": cultivators(db, uid),
             "scheduleNames": names,
             "societies": societies, "businesses": businesses}
 
