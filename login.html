@@ -54,6 +54,7 @@ dt{color:#c3c1b7}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;c
 <script>
 const $ = id => document.getElementById(id);
 function openDashboard(){
+  if(location.pathname==='/demo/')return location.reload();
   if(/^#(societies|businesses)\?profile=/.test(location.hash))return location.reload();
   location.replace('/');
 }

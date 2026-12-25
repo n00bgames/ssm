@@ -136,7 +136,8 @@ function layoutDay(blocks,day){
 function scheduleWeekView(blocks,names,edit){
   const view=el('div',undefined,'weeklyView'), scroll=el('div',undefined,'weekScroll');
   const grid=el('div',undefined,'weekGrid'), times=el('div',undefined,'weekHours');
-  const caption=el('small','Select a block to view or edit its priorities. Repeated blocks share one event.');
+  const caption=el('small',edit?'Select a block to view or edit its priorities. Repeated blocks share one event.':
+    'Open Event details and priorities below the calendar to explore this example week.');
   scroll.setAttribute('role','region');
   scroll.setAttribute('aria-label','Weekly schedule');
   scroll.tabIndex=0;
@@ -147,7 +148,8 @@ function scheduleWeekView(blocks,names,edit){
   for(const day of scheduleWeek){
     const column=el('div',undefined,'weekColumn');
     for(const {block,start,end,lane,width} of layoutDay(blocks,day)){
-      const tile=button('',()=>edit({day,index:blocks.indexOf(block)}),'eventTile');
+      const tile=edit?button('',()=>edit({day,index:blocks.indexOf(block)}),'eventTile'):
+        el('div',undefined,'eventTile');
       tile.dataset.color=block.color||'violet';
       tile.style.top='calc('+start+' * var(--hour) + 2px)';
       tile.style.height='calc('+(end-start)+' * var(--hour) - 4px)';

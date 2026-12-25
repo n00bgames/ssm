@@ -2,7 +2,7 @@
 
 let profiles, owners, current, preferred, host, routeId=0;
 state.request=0;
-const sections=[...$('sections').querySelectorAll('a')];
+const sections=[...$('sections').querySelectorAll('a')].filter(a=>!demoMode||a.hash!=='#settings');
 const groupFields={
   businesses:['business','role'], skills:['skill','level'], perks:['perk','effect'],
   preferences:['preference','details'], relationships:['name','relationship'],
@@ -74,7 +74,7 @@ function photo(name,url){
   const box=el('span',undefined,'photo');
   if(url){
     const img=el('img');
-    img.alt='';img.loading='lazy';img.src=url;
+    img.alt='';img.loading='lazy';img.src=scopedUrl(url);
     box.append(img);
   }else box.textContent=Array.from(name)[0]?.toUpperCase()||'+';
   return box;
@@ -205,6 +205,12 @@ function dashboard(){
     counts.append(tile);
   }
   main.replaceChildren(el('h2','Dashboard'),counts);
+  if(!demoMode){
+    const demo=el('div',undefined,'demoStrip'), open=el('a','Explore demo →');
+    open.href='/demo/';
+    demo.append(el('strong','Example world'),el('span','Explore 90 tau of simulated reports, a player and two Seedlings.'),open);
+    main.append(demo);
+  }
   const columns=el('div',undefined,'columns'), reports=el('div'), roster=el('div');
   for(const e of state.allEntities){
     const society=e.entity_kind==='society';
@@ -234,6 +240,13 @@ function account(){
   const text=el('div');
   text.append(el('strong',session.user.username),el('small',[labelFor(session.user.role),profiles.email].filter(Boolean).join(' · ')));
   const name=session.user.username;
+  if(demoMode){
+    box.append(row(photo(name),text),note('SkyGardener runs the apothecary in Willow Basin with two Seedlings.'));
+    for(const b of profiles.businesses)box.append(row(profileLink(b.name,'business'),profileLink(b.society,'society')));
+    for(const s of profiles.seedlings)box.append(link(s.profile.name+' · '+s.profile.jobs[0].job,'seedlings','entry'));
+    $('user').replaceChildren(el('h2','Example player'),box);
+    return;
+  }
   box.append(row(photo(name,profiles.avatar&&picture('avatar')),text),
     note('Upload, paste, or choose “Submit as user image” on a Seedling portrait. The Host reviews each new image. '+photoHint+'.'),
     uploader('avatar',profiles.avatar));
@@ -473,6 +486,7 @@ function roster(){
   const add=button('+ New Seedling',()=>editSeedling(),'primary');
   page.replaceChildren(el('h2','Seedlings'),row(add,button('Import SSM profile (.json)',()=>input.click())),
     note('Your profiles are private. The Host reviews submitted portraits. JSON exports include business names and omit portraits.'));
+  if(demoMode)page.replaceChildren(el('h2','Example Seedlings'),note('Expand Schedules to explore each Seedling’s week.'));
   const owned=profiles.businesses.filter(b=>b.mine);
   const businessList=el('div');
   for(const b of owned){
@@ -481,13 +495,12 @@ function roster(){
     const item=el('div',undefined,'entry');
     const society=el('small');
     if(b.society)society.append(profileLink(b.society,'society'));
-    item.append(profileLink(b.name,'business'),society,
-      el('span',team.join(', ')||'No Seedlings assigned'),
-      button('Assign Seedling',()=>chooseSeedling(b.name)));
+    item.append(profileLink(b.name,'business'),society,el('span',team.join(', ')||'No Seedlings assigned'));
+    if(!demoMode)item.append(button('Assign Seedling',()=>chooseSeedling(b.name)));
     businessList.append(item);
   }
   if(!owned.length)businessList.append(note('Ask the Host to link a business to your account. You can then assign Seedlings and record their roles here.'));
-  businessList.append(link('Manage businesses →','businesses','more'));
+  businessList.append(link(demoMode?'View businesses →':'Manage businesses →','businesses','more'));
   page.append(panel('My businesses',businessList));
   for(const s of profiles.seedlings){
     const p=s.profile, card=el('section',undefined,'panel'), intro=el('div');
@@ -507,7 +520,7 @@ function roster(){
         details.open=expanded.has(String(s.id));
         details.ontoggle=()=>{
           if(!details.open||details.children.length>1)return;
-          details.append(scheduleWeekView(p.schedules,profiles.scheduleNames,
+          details.append(scheduleWeekView(p.schedules,profiles.scheduleNames,demoMode?null:
             selected=>editSeedling(s,null,true,selected)));
         };
       }else for(const item of p[key]){
@@ -522,6 +535,7 @@ function roster(){
       card.append(details);
     }
     if(p.notes)card.append(el('p',p.notes,'message'));
+    if(demoMode){grid.append(card);continue}
     const actions=row(button('Edit',()=>editSeedling(s),'primary'),
       button('Schedule',()=>editSeedling(s,null,true)),button('Export JSON',()=>exportProfile(s)));
     if(s.portrait)actions.append(button('Submit as user image',async()=>{
@@ -686,6 +700,8 @@ async function refresh(name,kind){
   $('problem').textContent='';
   ++state.request;
   if(changed){
+    show('backupPanel',false);
+    $('backupList').replaceChildren();
     $('directory').hidden=true;
     window.scrollTo(0,0);
     $('start').value=$('end').value=$('files').value='';
@@ -734,7 +750,67 @@ async function start(){
   host=session.user.role==='host';
   $('signedIn').textContent=session.user.username+' · '+labelFor(session.user.role);
   show('accountBar',true);show('adminToggle',host);show('updateToggle',host);
+  show('backupToggle',host);
+  if(demoMode){
+    $('demoStrip').hidden=false;
+    $('logout').textContent='Exit demo';
+    $('sections').querySelector('a[href="#settings"]').hidden=true;
+    document.querySelector('h1 a').href='/demo/';
+  }
   window.addEventListener('hashchange',()=>refresh().catch(problem));
   await refresh();
 }
+async function loadBackups(){
+  const list=$('backupList');
+  list.replaceChildren();
+  const copies=await api('/api/admin/backups');
+  if(!copies.length)list.append(note('No manual backups yet.'));
+  for(const copy of copies){
+    const entry=el('div'), title=el('span',new Date(copy.created).toLocaleString(),'grow');
+    const size=el('small',fmt(copy.size)+' bytes');
+    const form=el('form',undefined,'row'), password=el('input');
+    form.hidden=true;
+    form.method='post';
+    password.type='password';password.autocomplete='current-password';password.required=true;
+    const save=el('button','Download SQLite','primary'), result=el('small');
+    result.role='status';
+    form.append(labeled('Current Host password',password),save,result);
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const body=JSON.stringify({name:copy.name,password:password.value});
+      password.value='';save.disabled=true;result.textContent='Preparing download…';
+      try{
+        const response=await fetch('/api/admin/backups/download',{method:'POST',body,
+          headers:{'Content-Type':'application/json','X-SSM-Request':'1'}});
+        if(!response.ok)throw Error((await response.json()).error);
+        const url=URL.createObjectURL(await response.blob()), a=el('a');
+        a.href=url;a.download=copy.name;a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+        result.textContent='Download started. Store this copy privately.';
+      }catch(e){result.textContent=e.message}
+      finally{save.disabled=false}
+    };
+    entry.append(row(title,size,button('Download',()=>{
+      password.value='';result.textContent='';form.hidden=!form.hidden;
+      if(!form.hidden)password.focus();
+    })),form);
+    list.append(entry);
+  }
+}
+$('backupToggle').onclick=async()=>{
+  const open=$('backupPanel').classList.toggle('hidden')===false;
+  $('backupStatus').textContent='';
+  $('backupList').replaceChildren();
+  if(open)try{await loadBackups()}catch(e){problem(e)}
+};
+$('createBackup').onclick=async()=>{
+  const action=$('createBackup'), status=$('backupStatus');
+  action.disabled=true;status.textContent='Creating and verifying the database copy…';
+  try{
+    await post('/api/admin/backups');
+    status.textContent='Backup verified and saved on the server.';
+    await loadBackups();
+  }catch(e){status.textContent=e.message}
+  finally{action.disabled=false}
+};
 start().catch(problem);

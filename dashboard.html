@@ -132,6 +132,10 @@ a{color:var(--sun);text-underline-offset:3px}
   </nav>
 </header>
 <main>
+<div class="demoStrip" id="demoStrip" hidden>
+  <strong>Example world</strong><span>Simulated reports and player profiles · Read-only</span>
+  <a href="/">Return to my dashboard →</a>
+</div>
 <p id="problem" class="bad" role="alert"></p>
 <section id="dashboard" hidden></section>
 <section id="entityProfile" hidden></section>
@@ -142,8 +146,16 @@ a{color:var(--sun);text-underline-offset:3px}
 <div class="row actions">
   <button id="passwordToggle">Change password</button>
   <button id="adminToggle" class="hidden">Manage access</button>
+  <button id="backupToggle" class="hidden">Database backups</button>
       <button class="hidden" id="updateToggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 8a9 9 0 0 1 17 2M3 14a9 9 0 0 0 17 2"/></svg>Updates</button>
 </div>
+<section id="backupPanel" class="panel hidden">
+  <h2>Database backups</h2>
+  <p class="muted">Save a verified SQLite copy on this server. It includes reports, original imports, account details, password hashes, images and Seedling profiles. Sessions and pending deployments are excluded.</p>
+  <button class="primary" id="createBackup">Create backup</button>
+  <p id="backupStatus" role="status"></p>
+  <div id="backupList"></div>
+</section>
 <section id="passwordPanel" class="panel hidden">
   <h2>Change password</h2>
   <form id="passwordForm" class="row" method="post">
@@ -246,7 +258,10 @@ function option(select,value,label){
   select.append(opt);
 }
 function problem(error){$('problem').textContent=error.message}
+const demoMode=location.pathname==='/demo/';
+const scopedUrl=url=>demoMode&&url.startsWith('/api/')&&url!=='/api/version'?'/demo'+url:url;
 async function api(url,options={}){
+  url=scopedUrl(url);
   if(options.method==='POST')options.headers={...options.headers,'X-SSM-Request':'1'};
   const response=await fetch(url,options);
   if(response.status===401){location.replace('/');throw Error('Sign in required.')}
@@ -256,6 +271,7 @@ async function api(url,options={}){
 }
 const post=(url,data={})=>api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 $('logout').onclick=async()=>{
+  if(demoMode)return location.assign('/');
   try{await post('/api/logout');location.replace('/')}catch(e){problem(e)}
 };
 $('passwordToggle').onclick=()=>{
@@ -539,7 +555,7 @@ function raw(target){
   search.onchange=resetPage;
   prev.onclick=()=>{state.offset=Math.max(0,state.offset-200);read()};
   next.onclick=()=>{state.offset+=200;read()};
-  download.onclick=()=>location.href='/api/export?'+filters();
+  download.onclick=()=>location.href=scopedUrl('/api/export?'+filters());
   read();
 }
 async function load(){const request=++state.request;show('analysis',false);if(!state.entities.length){$('empty').textContent=session.user.role==='host'?'Import a report to begin exploring your history.':'No reports available to view. Contact the host for access.';$('empty').classList.remove('hidden');$('analysis').classList.add('hidden');return}if($('start').value&&$('end').value&&Number($('start').value)>Number($('end').value)){ $('problem').textContent='From day must not exceed through day.';return}try{$('problem').textContent='';const query=params().toString();const result=await api('/api/analytics?'+query);if(request!==state.request)return;if(state.appliedRange!==query)state.rawCategories=new Set();state.data=result;state.appliedRange=query;state.offset=0;$('empty').classList.add('hidden');$('analysis').classList.remove('hidden');render()}catch(e){if(request!==state.request)return;$('analysis').classList.add('hidden');problem(e)}}

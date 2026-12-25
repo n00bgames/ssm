@@ -1,0 +1,163 @@
+"""Self-contained example world. Never open the live database here."""
+from contextlib import closing
+import csv
+import io
+import math
+import random
+import sqlite3
+import threading
+import zipfile
+
+from seed_analytics import connect, cols, import_zip, STATISTICS
+import ssm_auth as auth
+import ssm_profiles as profiles
+from ssm_showcase import Showcase
+
+TOWN = "Willow Basin"
+SHOP = "Fern & Field Apothecary"
+USER = {"id": 1, "username": "SkyGardener", "role": "guest"}
+DAYS = range(151, 241)
+SUPPLIES = ("Bandage", "Cold Compress", "Healing Salve", "Antibiotics", "Splint")
+_LOCK = threading.Lock()
+_snapshot = None
+
+
+def archive(tables):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as z:
+        for key, rows in tables.items():
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow([field for field, _ in cols(key)])
+            writer.writerows(rows)
+            z.writestr(key + ".csv", buf.getvalue())
+    return stream.getvalue()
+
+
+def reports(db):
+    rng = random.Random(703)
+    stats = {key: [] for key in STATISTICS}
+    finances = {owner: {"balance": [], "transactions": []} for owner in (TOWN, SHOP)}
+    balances = {TOWN: 88000, SHOP: 14000}
+    population = 218
+    for i, day in enumerate(DAYS):
+        h = day * 24
+        sales = rng.randint(60, 150) + int(24*math.sin(i/6))
+        tax = sales // 3
+        wage = rng.randint(140, 260)
+        item = SUPPLIES[i % len(SUPPLIES)]
+        payments = {
+            TOWN: [("Business Tax", SHOP, TOWN, tax, "", ""),
+                   ("Income Tax", "River Quarter", TOWN, rng.randint(260, 740), "", ""),
+                   ("Seedling Wage", TOWN, "Sage Reed", wage, "", ""),
+                   ("Item Purchase", TOWN, SHOP, sales, item, sales//5)],
+            SHOP: [("Item Purchase", "Grove Clinic", SHOP, sales*3, item, sales),
+                   ("Item Purchase", TOWN, SHOP, sales, item, sales//5),
+                   ("Seedling Wage", SHOP, "Mira Vale", wage, "", ""),
+                   ("Local Delivery", SHOP, "Hilltop Freight", rng.randint(36, 130), "", ""),
+                   ("Business Tax", SHOP, TOWN, tax, "", "")]}
+        for owner, records in payments.items():
+            for j, (category, sender, recipient, amount, resource, quantity) in enumerate(records):
+                incoming = recipient == owner
+                hour = h + (5, 9, 14, 18, 21)[j]
+                balances[owner] += amount if incoming else -amount
+                finances[owner]["transactions"].append((hour, day, "in" if incoming else "out",
+                    amount, category, sender, recipient, resource, quantity, "completed"))
+                finances[owner]["balance"].append((hour, day, balances[owner],
+                    amount if incoming else 0, 0 if incoming else amount))
+        if i % 4 == 0:
+            population += 3
+            stats["population_events"].append((h, day, "moved_in", 3))
+        if i in (31, 66):
+            population -= 1
+            stats["deaths"].append((h, day, "Old age", "", 1))
+        mood = round(.78 + .06*math.sin(i/5) + rng.uniform(-.03, .03), 3)
+        stats["stats"].append((h, day, wage, mood, 16+i//15, round(.9+.04*math.sin(i/7), 3),
+            rng.randint(5, 22), rng.randint(3, 12), 360, population, round(1+i/800, 3),
+            25000+i*170+sales*12, 64000+i*131, 41000+i*190, balances[TOWN]))
+        for need in ("Health", "Sleep", "Food", "Social"):
+            stats["needs"].append((h, day, need, round(rng.uniform(.68, .97), 2), rng.randint(0, 6)))
+        for skill in ("First Aid", "Medicine", "Pharmacy", "Surgery", "Farming", "Cooking"):
+            stats["skills"].append((h, day, skill, rng.randint(18, 60), round(rng.uniform(3, 6), 1), 9))
+        stats["mood_reasons"].append((h, day, "CharacterHealth", -rng.randint(5, 30), rng.randint(2, 12)))
+        for name, share in (("top_1_percent", .21), ("next_9_percent", .30),
+                            ("next_40_percent", .34), ("poorest_50_percent", .15)):
+            stats["wealth_strata"].append((h, day, name, int((41000+i*190)*share), share))
+        for resource in (*SUPPLIES, "Timber", "Grain"):
+            for kind, count in (("stock", rng.randint(60, 420)), ("made", rng.randint(5, 24)),
+                                ("used", rng.randint(2, 16)), ("decayed", rng.randint(0, 3))):
+                if count:
+                    stats["resources"].append((h, day, kind, resource, count))
+        stats["resources"].append((h, day, "gathered", "Timber", rng.randint(14, 80)))
+    for owner, tables in finances.items():
+        totals = {}
+        for _, _, direction, amount, category, *_ in tables["transactions"]:
+            totals.setdefault(category, [0, 0])[direction == "out"] += amount
+        tables["categories"] = [(category, *values) for category, values in totals.items()]
+        import_zip(db, archive(tables), "example-finance-day240.zip", owner,
+                   "society" if owner == TOWN else "business")
+    import_zip(db, archive(stats), "example-statistics-day240.zip", TOWN, "society")
+
+
+def roster(db):
+    weekdays = "Monday,Tuesday,Wednesday,Thursday,Friday"
+    for name, age, job, skill, friend, site in (
+            ("Mira Vale", 29, "Pharmacist", "Pharmacy", "Sage Reed", SHOP),
+            ("Sage Reed", 36, "Medic", "First Aid", "Mira Vale", "Grove Clinic")):
+        blocks = [
+            ("Rest", "Daily", 0, 6, "Willow House", "violet"),
+            ("Breakfast", "Daily", 6, 8, "Market Hall", "green"),
+            (job + " shift", weekdays, 8, 16, site, "amber"),
+            ("Garden club", "Saturday,Sunday", 8, 16, "River Gardens", "green"),
+            ("Study " + skill, "Daily", 16, 18, "Library", "blue"),
+            ("Dinner with " + friend, "Daily", 18, 21, "Market Hall", "rose"),
+            ("Rest", "Daily", 21, 24, "Willow House", "violet")]
+        schedule = [dict(activity=a, day=d, start=f"{s:02}:00", end=f"{e:02}:00",
+                         location=loc, color=color) for a, d, s, e, loc, color in blocks]
+        schedule[5]["invitees"] = friend
+        schedule[4]["priorities"] = [dict(activityTagId=1, skillId=age, needId=0,
+                                          interestId=0, resourceId=0, threshold=-1)]
+        db.execute("INSERT OR IGNORE INTO schedule_names(kind,game_id,name) VALUES ('activityTagId',1,'Study')")
+        db.execute("INSERT INTO schedule_names(kind,game_id,name) VALUES ('skillId',?,?)", (age, skill))
+        db.commit()
+        profiles.save(db, USER["id"], {"profile": {
+            "name": name, "age": age, "stage": "Adult", "society": TOWN,
+            "skills": [{"skill": skill, "level": "8"}, {"skill": "Cooking", "level": "4"}],
+            "perks": [{"perk": "Early riser", "effect": "Enjoys morning shifts"}],
+            "preferences": [{"preference": "Gardening", "details": "Medicinal herbs"}],
+            "relationships": [{"name": friend, "relationship": "Best friend"}],
+            "businesses": [{"business": SHOP, "role": "Owner" if site == SHOP else "Advisor"}],
+            "jobs": [{"job": job, "employer": SHOP if site == SHOP else TOWN}],
+            "schedules": schedule, "notes": "Organizes the weekend garden club with " + friend + "."}})
+
+
+def build():
+    with closing(connect(":memory:")) as db:
+        auth.initialize(db)
+        profiles.initialize(db)
+        db.execute("""INSERT INTO accounts(id,username,email,role,enabled,password_hash)
+                      VALUES (1,?,'sky@example.invalid','guest',0,'')""", (USER["username"],))
+        db.commit()
+        reports(db)
+        db.execute("INSERT INTO business_links(entity,owner,society) VALUES (?,?,?)", (SHOP, 1, TOWN))
+        db.commit()
+        roster(db)
+        for entity, kind, metrics in ((TOWN, "society", ["PopulationCount", "AverageMood", "SocietyGDP"]),
+                                      (SHOP, "business", ["income", "expenditure", "net"])):
+            auth.save_rules(db, {"subject": "role:guest", "kind": kind, "entity": entity,
+                                 "settings": {"reports.view": "allow", "transactions.sender": "allow",
+                                              "transactions.recipient": "allow"}})
+            Showcase().save(db, {"entity": entity, "kind": kind, "metrics": metrics})
+        return db.serialize()
+
+
+def open_demo():
+    global _snapshot
+    with _LOCK:
+        if _snapshot is None:
+            _snapshot = build()
+    db = sqlite3.connect(":memory:")
+    db.deserialize(_snapshot)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA query_only=ON")
+    return db
