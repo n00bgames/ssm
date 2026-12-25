@@ -133,6 +133,12 @@
 #chartDialog .paymentLine{padding:11px 2px}
 #chartDialog .dayPayments{max-height:52dvh;overflow:auto;margin-block:12px}
 #chartDialog .flowSummary{font-size:14px}
+.categoryFilter{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:16px 0}
+.categoryFilter button{min-height:34px;padding:6px 12px;font-size:13px;overflow-wrap:anywhere}
+.categoryFilter button[aria-pressed=true]{background:var(--sun);color:var(--bg);border-color:var(--sun)}
+.categoryFilter button[aria-pressed=true]::before{content:"✓"}
+#chartDialog .categoryFilter{max-height:21dvh;overflow:auto;padding:4px;margin:10px -4px}
+.categoryDrill{min-height:32px;padding:4px 12px;font-size:13px}
 @media(max-width:580px){
   .chartLegend small{flex-basis:100%}
   .pointTip{padding:9px;font-size:12px}

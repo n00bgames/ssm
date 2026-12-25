@@ -448,20 +448,29 @@ if(state.tab==='Finances'){
   target.append(cards([['Opening balance',f.opening_balance],['Closing balance',balance],['Income',f.income],
     ['Expenditure',f.expenditure],['Net flow',f.net],['Active taus',f.active_taus]]));
   const transactions=el('button','View transactions');
-  transactions.onclick=()=>{
+  function viewTransactions(categories){
     state.tab='Raw data';
     state.rawTable='transactions';
     state.rawQuery='';
+    state.rawCategories=new Set(categories);
     state.offset=0;
     render();
-  };
+    target.scrollIntoView({block:'start'});
+  }
+  transactions.onclick=()=>viewTransactions([]);
   target.append(transactions,metricChart(f.by_tau,['income','expenditure','net','events'],'Cash flow history'),
     metricChart(f.balance_by_tau,['closing_balance'],'Last observed balance per tau'));
   for(const [title,key] of [['Categories','by_category'],['Cash flow per tau','by_tau'],
     ['Counterparties','counterparties'],['Income by sender','senders'],['Expenditure by recipient','recipients'],
     ['Resource transactions & weighted unit value','resource_trades'],['Unit values by tau and resource','resource_prices_by_tau'],
     ['Transaction status','status']]){
-    if(f[key])target.append(panel(title,table(f[key])));
+    if(!f[key])continue;
+    const drill=key==='by_category'?item=>{
+      const view=button('View',()=>viewTransactions([item.category]),'categoryDrill');
+      view.setAttribute('aria-label','View transactions for '+(item.category.trim()||'Uncategorized'));
+      return view;
+    }:null;
+    target.append(panel(title,table(f[key],drill)));
   }
 }
 if(state.tab==='Population & economy'){if(!s.series.length)target.append(panel('Society statistics',el('p','No society statistics imported.')));else{target.append(metricChart(s.series,Object.keys(s.metric_changes),'Metric history'));target.append(panel('Period changes',table(Object.entries(s.metric_changes).map(([metric,v])=>({metric,...v})))),panel('Population events',table(s.population_events)),panel('Deaths',table(s.deaths)),panel('Latest wealth distribution',table(s.wealth_latest)))}}
@@ -475,8 +484,65 @@ if(state.tab==='Import history'){
 }
 if(state.tab==='Raw data')raw(target)
 }
-function raw(target){let p=el('section',undefined,'panel'),row=el('div',undefined,'row'),select=el('select'),search=el('input'),prev=el('button','Previous'),next=el('button','Next'),download=el('button','Export CSV'),slot=el('div'),status=el('p','','muted');Object.entries(fields).forEach(([k,v])=>{let opt=el('option',v);opt.value=k;select.append(opt)});select.value=state.rawTable||'transactions';search.placeholder='Filter text columns';search.value=state.rawQuery||'';row.append(select,search,prev,next,download);p.append(el('h2','Historical records'),row,status,slot);target.append(p);async function read(){state.rawTable=select.value;state.rawQuery=search.value;try{let a=await api('/api/rows?'+params({table:select.value,q:search.value,offset:state.offset,limit:200}));slot.replaceChildren(table(a));status.textContent=a.length?'Rows '+(state.offset+1)+'–'+(state.offset+a.length)+' (200 per page)':'No records';prev.disabled=state.offset===0;next.disabled=a.length<200}catch(e){status.textContent=e.message}}select.onchange=()=>{state.offset=0;read()};search.onchange=()=>{state.offset=0;read()};prev.onclick=()=>{state.offset=Math.max(0,state.offset-200);read()};next.onclick=()=>{state.offset+=200;read()};download.onclick=()=>location.href='/api/export?'+params({table:select.value,q:search.value});read()}
-async function load(){const request=++state.request;show('analysis',false);if(!state.entities.length){$('empty').textContent=session.user.role==='host'?'Import a report to begin exploring your history.':'No reports available to view. Contact the host for access.';$('empty').classList.remove('hidden');$('analysis').classList.add('hidden');return}if($('start').value&&$('end').value&&Number($('start').value)>Number($('end').value)){ $('problem').textContent='From day must not exceed through day.';return}try{$('problem').textContent='';const query=params().toString();const result=await api('/api/analytics?'+query);if(request!==state.request)return;state.data=result;state.appliedRange=query;state.offset=0;$('empty').classList.add('hidden');$('analysis').classList.remove('hidden');render()}catch(e){if(request!==state.request)return;$('analysis').classList.add('hidden');problem(e)}}
+function raw(target){
+  const panel=el('section',undefined,'panel'), select=el('select'), search=el('input');
+  const prev=el('button','Previous'), next=el('button','Next'), download=el('button','Export CSV');
+  const slot=el('div'), status=el('p','','muted');
+  status.role='status';
+  for(const [key,label] of Object.entries(fields))option(select,key,label);
+  select.setAttribute('aria-label','Record type');
+  select.value=state.rawTable||'transactions';
+  search.placeholder='Filter text columns';
+  search.setAttribute('aria-label',search.placeholder);
+  search.value=state.rawQuery||'';
+  const names=state.data.finance.by_category.map(item=>item.category);
+  const selected=state.rawCategories;
+  const picker=categoryFilter(names,selected,resetPage);
+  panel.append(el('h2','Historical records'),row(select,search,prev,next,download),picker,status,slot);
+  target.append(panel);
+  let controller;
+  function filters(){
+    const args=new URLSearchParams(state.appliedRange);
+    args.set('table',select.value);
+    args.set('q',search.value);
+    if(select.value==='transactions')addCategories(args,selected);
+    return args;
+  }
+  async function read(){
+    controller?.abort();
+    controller=new AbortController();
+    const {signal}=controller;
+    state.rawTable=select.value;
+    state.rawQuery=search.value;
+    picker.hidden=select.value!=='transactions'||!names.length;
+    prev.disabled=next.disabled=true;
+    status.textContent='Loading records…';
+    const args=filters(), offset=state.offset;
+    args.set('offset',offset);
+    args.set('limit',201);
+    try{
+      const records=await api('/api/rows?'+args,{signal});
+      if(signal.aborted)return;
+      const page=records.slice(0,200);
+      slot.replaceChildren(table(page));
+      status.textContent=page.length?'Rows '+(offset+1)+'–'+(offset+page.length)+' (200 per page)':'No records';
+      prev.disabled=offset===0;
+      next.disabled=records.length<=200;
+    }catch(e){
+      if(signal.aborted)return;
+      slot.replaceChildren();
+      status.textContent=e.message;
+    }
+  }
+  function resetPage(){state.offset=0;read()}
+  select.onchange=()=>{search.value='';resetPage()};
+  search.onchange=resetPage;
+  prev.onclick=()=>{state.offset=Math.max(0,state.offset-200);read()};
+  next.onclick=()=>{state.offset+=200;read()};
+  download.onclick=()=>location.href='/api/export?'+filters();
+  read();
+}
+async function load(){const request=++state.request;show('analysis',false);if(!state.entities.length){$('empty').textContent=session.user.role==='host'?'Import a report to begin exploring your history.':'No reports available to view. Contact the host for access.';$('empty').classList.remove('hidden');$('analysis').classList.add('hidden');return}if($('start').value&&$('end').value&&Number($('start').value)>Number($('end').value)){ $('problem').textContent='From day must not exceed through day.';return}try{$('problem').textContent='';const query=params().toString();const result=await api('/api/analytics?'+query);if(request!==state.request)return;if(state.appliedRange!==query)state.rawCategories=new Set();state.data=result;state.appliedRange=query;state.offset=0;$('empty').classList.add('hidden');$('analysis').classList.remove('hidden');render()}catch(e){if(request!==state.request)return;$('analysis').classList.add('hidden');problem(e)}}
 for(let t of tabs){let b=el('button',t);b.onclick=()=>{state.tab=t;render()};$('tabs').append(b)}
 $('entity').onchange=()=>{state.rawQuery='';load()};$('apply').onclick=load;$('reset').onclick=()=>{$('start').value='';$('end').value='';load()};
 $('import').onclick=async()=>{let fs=[...$('files').files];const {entity:name,kind}=session.user.role==='host'?{entity:$('entityName').value.trim(),kind:$('kind').value}:session.postTargets[Number($('postTarget').value)];if(!name||!fs.length){$('notice').textContent='Enter the entity name and select one or more files.';return}$('import').disabled=true;let results=[];for(let f of fs){try{let r=await api('/api/import?'+new URLSearchParams({entity:name,kind,filename:f.name}),{method:'POST',body:f});results.push(f.name+': '+r.status+(r.warnings?.length?' — '+r.warnings.join('; '):''))}catch(e){results.push(f.name+': '+e.message)}$('notice').textContent=results.join('\n')}$('import').disabled=false;refresh(name,kind).catch(problem)};
