@@ -2,6 +2,14 @@
 
 Open **Newsroom** as the Host. The inbox, scans, archive and drafts are private. The dashboard generates story ideas from existing reports without a Discord connection. The optional relay below adds source material. It runs on the Docker host and needs no public endpoint, cloud AI account or other application.
 
+## Public newspaper issues
+
+In SSM 0.8.13 or later, the Host opens **Newsroom → Issues**. Enter a title and an optional description, then select one PDF or add PNG, JPEG or WebP pages in reading order. Use Earlier and Later to move pages. The first page becomes the cover. Each upload accepts up to 24 pages and 32 MiB total, with a 24 megapixel limit on each still image.
+
+**Save private draft** renders a fixed copy of the pages. Check **Preview** at full size, including art permissions, names and private information visible on the pages. Keep your source files separately. SSM stores rendered JPEG pages and thumbnails in database backups. Links, searchable PDF text and original metadata are discarded.
+
+**Publish** makes the entire edition public without login at `/issues/<id>`. The latest edition appears on the sign-in page and Dashboard. Older issues remain at `/issues`. Readers can zoom or print to PDF. The optional [Discord commands](DISCORD.md) include `/ssm news`. Withdrawing removes public access and restores the previous front-page issue. Copies people have already saved remain outside SSM. Only drafts can be deleted. For a correction upload a replacement and withdraw the old edition.
+
 ## 1. Prepare the server
 
 Install SSM 0.8.11 or later using the [installation guide](README.md). The relay needs Python 3.11 or later on the host and access to the same Docker Compose project as SSM. Use the account that runs the installation. From the checkout, verify that `docker compose ps seed` shows a healthy service.

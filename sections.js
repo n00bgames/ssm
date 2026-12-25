@@ -206,6 +206,10 @@ function dashboard(){
   }
   main.replaceChildren(el('h2','Dashboard'),counts);
   if(!demoMode){
+    const latest=el('section',undefined,'latestIssue');
+    latest.hidden=true;
+    main.append(latest);
+    latestIssueCard(latest);
     const demo=el('div',undefined,'demoStrip'), open=el('a','Explore demo →');
     open.href='/demo/';
     demo.append(el('strong','Example world'),el('span','Explore 90 tau of simulated reports, a player and two Seedlings.'),open);
@@ -308,7 +312,23 @@ function account(){
   box.append(row(photo(name,profiles.avatar&&picture('avatar')),text),
     note('Upload, paste, or choose “Submit as user image” on a Seedling portrait. The Host reviews each new image. '+photoHint+'.'),
     uploader('avatar',profiles.avatar));
-  $('user').replaceChildren(el('h2','User'),box,cultivatorPanel(),link('Change password in Settings →','settings'));
+  const discord=el('section',undefined,'panel');
+  $('user').replaceChildren(el('h2','User'),box,cultivatorPanel(),discord,link('Change password in Settings →','settings'));
+  function pairing(data){
+    discord.replaceChildren(el('h3','Discord · /ssm'));
+    if(data.discord){
+      discord.append(note('Linked Discord user ID '+data.discord),button('Unlink Discord',async()=>{
+        if(confirm('Stop this Discord account from accessing SSM?'))pairing(await post('/api/discord',{action:'unlink'}));
+      }));
+    }else{
+      discord.append(note('If your server runs the SSM bot, use a one-time code to access your own reports and Seedlings. Never share your code.'));
+      if(data.code)discord.append(el('code','/ssm link code:'+data.code),note('Enter this in Discord within five minutes, then refresh this page.'));
+      discord.append(button(data.code?'Cancel code':'Create pairing code',async()=>{
+        pairing(await post('/api/discord',{action:data.code?'unlink':'code'}));
+      }));
+    }
+  }
+  api('/api/discord').then(pairing).catch(problem);
 }
 function businessOwner(name){
   const field=el('input'), select=el('select');
@@ -1073,12 +1093,13 @@ async function pressPreview(id,page){
 async function editorialPage(id,params){
   const path='/api/admin/editorial',page=$('newsroom');
   const mode=params.get('tab')||'desk',offset=Math.max(0,Number(params.get('offset'))||0);
-  const tabs=[['desk','Editorial desk'],['press','Press preview'],['staff','Staff & memory'],['sources','Inbox'],['archive','Archive']];
+  const tabs=[['desk','Editorial desk'],['press','Press preview'],['issues','Issues'],['staff','Staff & memory'],['sources','Inbox'],['archive','Archive']];
   const menu=row(el('h2','Newsroom'),...tabs.map(([key,label])=>link(label,'newsroom?tab='+key)),
     button('Refresh',()=>refresh()));
   menu.querySelectorAll('a')[Math.max(0,tabs.findIndex(t=>t[0]===mode))].setAttribute('aria-current','page');
   page.replaceChildren(menu);
   if(mode==='press')return pressPreview(id,page);
+  if(mode==='issues')return manageIssues(id,page);
   if(['sources','archive'].includes(mode))return newsroomPage(id,mode==='archive',params.get('before'));
   const data=await api(path+'?offset='+offset);
   if(id!==routeId)return;

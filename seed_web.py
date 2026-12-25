@@ -26,6 +26,8 @@ import ssm_scan
 import ssm_newsroom
 import ssm_pitches
 import ssm_editorial
+import ssm_issues
+import ssm_commands
 import ssm_delete
 import ssm_healthcare
 from ssm_showcase import Showcase
@@ -52,6 +54,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         profiles.initialize(db)
         ssm_newsroom.initialize(db)
         ssm_editorial.initialize(db)
+        ssm_issues.initialize(db)
+        ssm_commands.initialize(db)
     limiter = auth.LoginLimiter()
     backup_limiter = auth.LoginLimiter()
     showcase = Showcase()
@@ -155,6 +159,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     with closing(ssm_demo.open_demo()) as demo:
                         return self.read_api(demo, ssm_demo.USER, route, params, demo_showcase)
                 if not post:
+                    if path in ("/issues.js", "/issues.css"):
+                        return self.asset(path)
                     if path in BRAND_ASSETS:
                         filename, mime = BRAND_ASSETS[path]
                         return self.send((ROOT / "brand" / filename).read_bytes(), mime)
@@ -192,6 +198,15 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         return self.js({"user": None, "ready": auth.ready(db)})
                     if not post and path == "/api/showcase":
                         return self.js(showcase.public(db))
+                    if not post and path == "/api/issues":
+                        return self.js(ssm_issues.listings(db, latest=params.get("latest") == "1"))
+                    if not post and path == "/api/issues/page":
+                        return self.send(ssm_issues.image(db, int(params["id"]), int(params["page"])), "image/jpeg")
+                    if not post and (path == "/issues" or path.startswith("/issues/")):
+                        key = path[8:] if path.startswith("/issues/") else ""
+                        if key and not key.isdecimal():
+                            raise auth.AuthError("Issue unavailable.", 404)
+                        return self.send(ssm_issues.reader(db, int(key) if key else None), "text/html; charset=utf-8")
                     if not user:
                         raise auth.AuthError("Sign in required.", 401)
                     if post:
@@ -218,6 +233,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             return self.send(data, mime, catalog_icon=True)
 
         def read_api(self, db, user, path, p, catalog=showcase):
+            if path == "/api/discord":
+                return self.js(ssm_commands.pair_status(db, user["id"]))
             if path in DASHBOARD_ASSETS:
                 return self.asset(path)
             if path == "/api/crafting/icon":
@@ -285,6 +302,12 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 return self.send(buf.getvalue(), "text/csv; charset=utf-8",
                                  extra={"Content-Disposition": f'attachment; filename="{table}.csv"'})
             auth.host_only(user)
+            if path == "/api/admin/issues":
+                return self.js(ssm_issues.listings(db, admin=True))
+            if path == "/api/admin/issues/page":
+                return self.send(ssm_issues.image(db, int(p["id"]), int(p["page"]), admin=True), "image/jpeg")
+            if path == "/api/admin/issues/preview":
+                return self.send(ssm_issues.reader(db, int(p["id"]), admin=True), "text/html; charset=utf-8")
             if path == "/api/admin/editorial":
                 return self.js(ssm_editorial.desk(db, int(p.get("offset", 0))))
             if path == "/api/admin/editorial/proof":
@@ -324,6 +347,15 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             self.js({"error": "Not found"}, 404)
 
         def write_api(self, db, user, path, p, token):
+            if path == "/api/discord":
+                data = self.json_body()
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    result = ssm_commands.pair(db, fresh["id"], data.get("action"))
+                return self.js(result)
             if path == "/api/scan":
                 return self.js(ssm_scan.scan(p["kind"], self.body(8 * 1024 * 1024)))
             if path == "/api/cultivators":
@@ -358,15 +390,21 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 auth.change_password(db, user, self.json_body())
                 return self.js({"ok": True}, extra=self.cookie(""))
             auth.host_only(user)
-            if path == "/api/admin/editorial":
-                data = self.json_body()
+            if path in ("/api/admin/editorial", "/api/admin/issues", "/api/admin/issues/upload"):
+                upload = path == "/api/admin/issues/upload"
+                data = ssm_issues.prepare(self.body(ssm_issues.LIMIT + 4096)) if upload else self.json_body()
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     fresh = auth.current(db, token)
                     if not fresh:
                         raise auth.AuthError("Sign in required.", 401)
                     auth.host_only(fresh)
-                    result = ssm_editorial.update(db, data)
+                    if upload:
+                        result = ssm_issues.save(db, data)
+                    elif path == "/api/admin/issues":
+                        result = ssm_issues.change(db, data)
+                    else:
+                        result = ssm_editorial.update(db, data)
                 return self.js(result)
             if path == "/api/admin/newsroom":
                 data = self.json_body()
