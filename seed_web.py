@@ -17,6 +17,7 @@ from seed_native import native_path
 import ssm_auth as auth
 import ssm_backup
 import ssm_demo
+import ssm_crafting
 import ssm_update
 import ssm_deploy
 import ssm_profiles as profiles
@@ -25,7 +26,7 @@ import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -135,6 +136,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         return self.send((ROOT / "dashboard.html").read_bytes(), "text/html; charset=utf-8")
                     if route in DASHBOARD_ASSETS:
                         return self.asset(route)
+                    if route == "/api/crafting":
+                        return self.js(ssm_demo.crafting())
                     if route not in ("/api/session", "/api/profiles", "/api/entities",
                             "/api/entity-profile", "/api/analytics", "/api/rows", "/api/export",
                             "/api/chart-transactions", "/api/healthcare", "/api/picture"):
@@ -200,6 +203,14 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         def read_api(self, db, user, path, p, catalog=showcase):
             if path in DASHBOARD_ASSETS:
                 return self.asset(path)
+            if path == "/api/crafting":
+                try:
+                    data = Path(db_path).with_name(ssm_crafting.FILENAME).read_bytes()
+                except FileNotFoundError:
+                    return self.js(None)
+                except OSError:
+                    return self.js({"error": "Unable to read the crafting catalog."}, 503)
+                return self.send(data, "application/json")
             if path == "/api/profiles":
                 details = profiles.details(db, user)
                 if catalog is demo_showcase:

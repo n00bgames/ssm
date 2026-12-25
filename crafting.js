@@ -1,0 +1,319 @@
+'use strict';
+
+// Index by repository identifier, since numeric IDs and display names can collide.
+function indexCrafting(data){
+  const items=new Map(Object.entries(data.items)), skills=new Map(Object.entries(data.skills));
+  const made=new Map(), used=new Map(), machines=new Map(), unlocks=new Map(), books=new Map();
+  function add(map,key,value){
+    if(!map.has(key))map.set(key,new Set());
+    map.get(key).add(value);
+  }
+  for(const recipe of data.recipes){
+    for(const [key] of recipe.outputs)add(made,key,recipe);
+    for(const [key] of recipe.inputs)add(used,key,recipe);
+    for(const key of recipe.machines)add(machines,key,recipe);
+    if(recipe.skill)add(unlocks,recipe.skill,recipe);
+  }
+  for(const [key,item] of items)if(item.book)add(books,item.book.skill,key);
+  return {items,skills,made,used,machines,unlocks,books,version:data.version,count:data.recipes.length};
+}
+
+function skillPath(skills,key,level){
+  const path=[], seen=new Set();
+  while(key && !seen.has(key)){
+    seen.add(key);
+    path.unshift([key,level]);
+    const skill=skills.get(key);
+    key=skill?.parent;
+    level=skill?.level;
+  }
+  return path;
+}
+
+function craftBatch(recipe,key,target){
+  const guaranteed=recipe.outputs.reduce((n,[id,amount,chance])=>n+(id===key&&chance===100?amount:0),0);
+  const runs=guaranteed ? Math.ceil(target/guaranteed) : 1;
+  return {guaranteed,runs,total:guaranteed*runs,
+    inputs:recipe.inputs.map(([id,n])=>[id,n*runs]),
+    outputs:recipe.outputs.map(([id,n,p])=>[id,n*runs,p])};
+}
+
+function craftTime(seconds,runs){
+  if(seconds==null)return 'Unknown';
+  if(seconds===0)return '0 s listed';
+  const n=seconds*runs;
+  return [Math.floor(n/3600)+'h',Math.floor(n%3600/60)+'m',n%60+'s'].filter(v=>!/^0[hms]$/.test(v)).join(' ');
+}
+
+if(typeof module!=='undefined')module.exports={indexCrafting,skillPath,craftBatch,craftTime};
+
+const craftingPage=(()=>{
+  const tabs={items:'Items',machines:'Machines',skills:'Skill progression'};
+  const filters=new Map();
+  let pending;
+  function href(tab,key,level){
+    const params=new URLSearchParams(key?{tab,key}:{tab});
+    if(level!=null)params.set('level',level);
+    return 'crafting?'+params;
+  }
+  const count=n=>n.toLocaleString();
+  const group=(...children)=>{
+    const box=el('div',undefined,'craftGroup');
+    box.append(...children);
+    return box;
+  };
+  function pieces(nodes,separator=' · '){
+    const span=el('span');
+    nodes.forEach((n,i)=>{if(i)span.append(separator);span.append(n)});
+    return span;
+  }
+  function line(title,value){
+    const node=el('div',undefined,'craftLine');
+    node.append(typeof title==='string'?el('span',title):title,value);
+    return node;
+  }
+
+  function details(c,tab,key,goal){
+    const {items,skills,made,used,machines,unlocks,books}=c;
+    const skillLink=(id,level)=>skills.has(id)?link(skills.get(id).name+(level==null?'':' '+level),href('skills',id,level)):el('span',id||'Unspecified');
+    const itemLink=(id,n)=>link((n!=null?count(n)+' × ':'')+items.get(id).name,href('items',id));
+    const path=(id,level)=>id?pieces(skillPath(skills,id,level).map(([s,l])=>skillLink(s,l)),' → '):note('No requirement listed');
+    const where=r=>{
+      const names=r.machines.map(m=>link(items.get(m).name,href('machines',m)));
+      for(const tag of r.unresolved)names.push(el('span',tag.replace(/^TAG_MACHINE_/,'').replaceAll('_',' ').toLowerCase()+' (model unknown)','muted'));
+      return names.length?pieces(names,' or '):el('span','Not specified','muted');
+    };
+    function productList(title,recipes){
+      const box=group(el('h3',title+' · '+recipes.length));
+      const sorted=recipes.sort((a,b)=>(a.level??-1)-(b.level??-1)||
+        items.get(a.outputs[0][0]).name.localeCompare(items.get(b.outputs[0][0]).name));
+      for(const r of sorted){
+        const [id,n]=r.outputs[0], product=itemLink(id,n);
+        const txt=el('div');
+        txt.append(product);
+        if(tab!=='machines')txt.append(el('br'),where(r));
+        box.append(line(txt,r.skill?skillLink(r.skill,r.level):el('small','Skill unspecified')));
+      }
+      return box;
+    }
+    function ingredient(id,n,ancestors){
+      const row=el('div',undefined,'craftInput');
+      row.append(itemLink(id,n));
+      if(!made.has(id))return row;
+      if(ancestors.has(id)){
+        row.append(el('small','Already in this chain'));
+        return row;
+      }
+      if(!Number.isSafeInteger(n)||n>1e12||ancestors.size>=16){
+        row.append(el('small','Open item to continue'));
+        return row;
+      }
+      const branch=el('details'), chain=new Set(ancestors).add(id);
+      branch.append(el('summary','Make '+items.get(id).name));
+      branch.ontoggle=()=>{
+        if(!branch.open||branch.childElementCount>1)return;
+        for(const r of made.get(id))branch.append(recipeCard(r,id,n,chain));
+      };
+      row.append(branch);
+      return row;
+    }
+    function recipeCard(r,id,target,ancestors){
+      const {runs,total,guaranteed,inputs,outputs}=craftBatch(r,id,target);
+      const box=el('article',undefined,'craftRecipe');
+      const heading=el('div',undefined,'craftTop');
+      heading.append(el('strong',count(runs)+(runs===1?' batch':' batches'),'good'),
+        el('small','Recipe #'+r.id));
+      box.append(heading,line('Workstation',where(r)),line('Skill path',path(r.skill,r.level)));
+      if(!guaranteed)box.append(note('Chance output only. Showing a single batch.'));
+      if(guaranteed&&total>target)box.append(note(count(total-target)+' extra from whole batches.'));
+      const flow=el('div',undefined,'craftFlow'), left=el('div'), right=el('div');
+      left.append(el('h4','Ingredients'));
+      if(!inputs.length)left.append(note('No inputs listed'));
+      for(const [item,n] of inputs)left.append(ingredient(item,n,ancestors));
+      right.append(el('h4','Outputs'));
+      for(const [item,n,p] of outputs){
+        const out=el('div',undefined,'craftInput');
+        out.append(itemLink(item,n));
+        if(p!==100)out.append(el('small',p+'% chance per batch'));
+        right.append(out);
+      }
+      flow.append(left,right);
+      box.append(flow);
+      const times=el('div',undefined,'craftTimes');
+      for(const [label,time] of [['Manual',r.manual],['Automatic',r.auto]]){
+        const cell=el('div');
+        cell.append(el('small',label+' · base time'),el('strong',craftTime(time,runs)));
+        if(time>0)cell.append(el('small',count(time)+' s per batch'));
+        times.append(cell);
+      }
+      box.append(times);
+      if(r.trains.length)box.append(line('Trains',pieces(r.trains.map(s=>skillLink(s)))));
+      return box;
+    }
+    const isSkill=tab==='skills', record=(isSkill?skills:items).get(key);
+    const content=el('div',undefined,'panel craftDetail');
+    const header=el('div',undefined,'craftTop');
+    header.append(el('small',[record.category,record.subtype].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' / ')),
+      el('small','#'+record.id));
+    content.append(header,el('h2',record.name));
+    if(record.description)content.append(note(record.description.split('\n\n')[0]));
+    const facts=el('div',undefined,'craftFacts');
+    const fact=(label,value)=>{if(value!=null)facts.append(el('span',label+' '+value))};
+    if(isSkill){
+      fact('Max level',record.max);
+      fact('Base XP / sim hour',record.xp);
+      if(record.bonus!=null)fact('Speed / level',Number((record.bonus*100).toFixed(3))+'%');
+      content.append(facts,group(el('h3','Progression path'),path(key,goal)));
+      if(!record.parent)content.append(note('No prerequisite listed.'));
+      const next=[...skills].filter(([,s])=>s.parent===key).sort((a,b)=>a[1].level-b[1].level);
+      if(next.length){
+        const list=group(el('h3','Skills unlocked'));
+        for(const [child,s] of next)list.append(line('Level '+(s.level??'—'),skillLink(child)));
+        content.append(list);
+      }
+      const guides=[...(books.get(key)||[])].sort((a,b)=>items.get(a).book.high-items.get(b).book.high);
+      if(guides.length){
+        const list=group(el('h3','Training books'));
+        for(const id of guides){
+          const b=items.get(id).book;
+          list.append(line(b.low==null?'Up to level '+(b.high??'—'):'Levels '+b.low+'–'+(b.high??'—'),itemLink(id)));
+        }
+        content.append(list);
+      }
+      if(unlocks.has(key))content.append(productList('Recipes by required level',[...unlocks.get(key)]));
+      else content.append(note('No recipes directly require this skill in this snapshot.'));
+    }else{
+      fact('Volume',record.volume);
+      fact('Max uses',record.uses);
+      if(record.lifespan!=null)fact('Lifespan',record.lifespan+' τ');
+      content.append(facts);
+      if(record.book)content.append(line('Teaches',skillLink(record.book.skill)),
+        line('Minimum level',String(record.book.low??'Unspecified')),line('Through level',String(record.book.high??'Unspecified')));
+      if(tab==='machines'){
+        content.append(link('View machine as an item →',href('items',key),'more'));
+        if(machines.has(key))content.append(productList('Production recipes',[...machines.get(key)]));
+        else content.append(note('No recipes explicitly match this machine in the snapshot.'));
+      }else{
+        if(record.machine)content.append(link('See what this machine makes →',href('machines',key),'more'));
+        if(made.has(key)){
+          const qty=el('input'), results=el('div'), heading=el('div',undefined,'craftTop');
+          qty.type='number';qty.min='1';qty.max='1000000';qty.value='1';
+          heading.append(el('h3','Crafting · '+made.get(key).size+' '+(made.get(key).size===1?'recipe':'recipes')),labeled('Units needed',qty));
+          const update=()=>{
+            results.replaceChildren();
+            if(!qty.value||!qty.validity.valid){
+              results.append(note('Enter a whole number from 1 to 1,000,000.'));
+              return;
+            }
+            for(const r of made.get(key))results.append(recipeCard(r,key,qty.valueAsNumber,new Set([key])));
+          };
+          qty.oninput=update;update();
+          content.append(group(heading,results,note('Each recipe is a separate option. Times use simulation hours, minutes and seconds for this step only. Ingredient branches round up independently. Zero seconds is a source value, not a promise of instant production.')));
+        }else content.append(note('No production recipe is listed for this item.'));
+        if(used.has(key))content.append(productList('Used in',[...used.get(key)]));
+      }
+    }
+    return content;
+  }
+
+  return async function open(id,query){
+    const root=$('crafting');
+    if(!pending)root.replaceChildren(note('Loading crafting data…'));
+    let c;
+    try{
+      pending??=api('/api/crafting').then(data=>data&&indexCrafting(data));
+      c=await pending;
+    }catch(error){
+      pending=null;
+      if(id===routeId)root.replaceChildren(note('Could not load crafting data. '+error.message));
+      return;
+    }
+    if(id!==routeId)return;
+    if(!c){
+      pending=null;
+      root.replaceChildren(el('h2','Crafting'),note('This server has no game data installed yet.'));
+      if(host)root.append(note('From the checkout, place the extracted data from TacoSeed in game_data and run the command below. Return to this page after installation.'),
+        el('code','python ssm_crafting.py game_data --docker'));
+      return;
+    }
+    const tab=Object.hasOwn(tabs,query.get('tab'))?query.get('tab'):'items';
+    const all=[...(tab==='skills'?c.skills:c.items)].filter(([,v])=>tab!=='machines'||v.machine)
+      .sort((a,b)=>a[1].name.localeCompare(b[1].name));
+    const requested=query.get('key'), filtersNow=filters.get(tab)||{q:'',category:'',only:false};
+    const head=el('div',undefined,'craftTop'), nav=el('nav',undefined,'craftTabs');
+    head.append(el('h2','Crafting'),el('small',(demoMode?'Fictional examples':c.version?'SEED '+c.version:'Local snapshot')+' · '+count(c.count)+' recipes'));
+    nav.setAttribute('aria-label','Crafting database');
+    for(const [name,title] of Object.entries(tabs)){
+      const a=link(title,href(name));
+      if(tab===name)a.setAttribute('aria-current','page');
+      nav.append(a);
+    }
+    const grid=el('div',undefined,'craftGrid'), sidebar=el('div',undefined,'panel craftSide');
+    const search=el('input'), select=el('select'), only=el('input'), total=el('small'), list=el('div',undefined,'craftList');
+    search.type='search';search.placeholder='Name or numeric ID';search.value=filtersNow.q;
+    select.setAttribute('aria-label','Filter by category');
+    option(select,'','All categories');
+    const category=v=>tab==='machines'?v.subtype||'Other':v.category;
+    for(const cat of [...new Set(all.map(([,v])=>category(v)))].sort())option(select,cat,cat);
+    select.value=filtersNow.category;
+    only.type='checkbox';only.checked=filtersNow.only;
+    total.role='status';
+    sidebar.append(labeled('Search '+tabs[tab].toLowerCase(),search),select);
+    if(tab==='items'){
+      const check=el('label',undefined,'craftCheck');
+      check.append(only,'With a recipe');
+      sidebar.append(check);
+    }
+    sidebar.append(total,list);
+    grid.append(sidebar);
+    root.replaceChildren(head,nav,grid);
+    function draw(explicit){
+      function matches(){
+        const q=search.value.trim().toLowerCase();
+        return all.filter(([key,v])=>(!select.value||select.value===category(v))&&
+          (!only.checked||c.made.has(key))&&[v.name,v.id,key,v.subtype].join(' ').toLowerCase().includes(q));
+      }
+      let found=matches();
+      if(explicit&&!found.some(([key])=>key===explicit)){
+        search.value='';select.value='';only.checked=false;found=all;
+      }
+      filters.set(tab,{q:search.value,category:select.value,only:only.checked});
+      const chosen=found.find(([key])=>key===explicit)||found[0];
+      list.replaceChildren();
+      total.textContent=count(found.length)+' of '+count(all.length);
+      grid.querySelector('.craftDetail')?.remove();
+      if(!chosen){
+        grid.append(el('p','No matches. Try a different name or clear the filters.','panel craftDetail'));
+        return;
+      }
+      const selected=chosen[0];
+      const fragment=document.createDocumentFragment();
+      for(const [key,v] of found){
+        const a=link(v.name,href(tab,key));
+        const label=tab==='skills'?(v.parent?'Requires '+(c.skills.get(v.parent)?.name||v.parent)+' '+(v.level??''):'Starting skill'):
+          tab==='machines'?(c.machines.get(key)?.size||0)+' recipes':v.subtype||v.category;
+        a.append(el('small',label+' · #'+v.id));
+        if(key===selected)a.setAttribute('aria-current','true');
+        fragment.append(a);
+      }
+      list.append(fragment);
+      const active=list.querySelector('[aria-current]');
+      list.scrollTop=active.offsetTop-list.clientHeight/3;
+      const level=query.get('level');
+      const goal=tab==='skills'&&explicit===selected&&/^\d+$/.test(level)&&Number(level)<=chosen[1].max?Number(level):null;
+      const detail=details(c,tab,selected,goal);
+      grid.append(detail);
+      document.title=chosen[1].name+' · Crafting · SSM';
+      if(explicit&&requested===selected){
+        if(matchMedia('(max-width:760px)').matches)detail.scrollIntoView({block:'start'});
+        else if(grid.getBoundingClientRect().top<0)nav.scrollIntoView({block:'start'});
+      }
+    }
+    function filter(){
+      if(location.hash.includes('key='))history.replaceState(null,'','#'+href(tab));
+      draw(null);
+    }
+    search.oninput=select.onchange=only.onchange=filter;
+    draw(requested);
+  };
+})();

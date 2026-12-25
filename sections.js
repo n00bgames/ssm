@@ -718,8 +718,12 @@ async function refresh(name,kind){
   }
   const directoryKind={businesses:'business',societies:'society'}[current];
   document.title=active.textContent+' · SSM';
-  for(const key of ['dashboard','directory','settings','user','seedlings','entityProfile']){
+  for(const key of ['dashboard','directory','settings','user','seedlings','entityProfile','crafting']){
     $(key).hidden=key!==current;
+  }
+  if(current==='crafting'){
+    preferred=undefined;
+    return craftingPage(id,new URLSearchParams(query));
   }
   if(directoryKind&&target!==null){
     preferred=undefined;
