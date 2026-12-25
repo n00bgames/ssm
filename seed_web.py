@@ -18,6 +18,7 @@ import ssm_auth as auth
 import ssm_backup
 import ssm_demo
 import ssm_crafting
+import ssm_icons
 import ssm_update
 import ssm_deploy
 import ssm_profiles as profiles
@@ -57,16 +58,17 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             # Omit query strings containing private names or search terms.
             self.log_message("%s %s %s", self.command, self.path.partition("?")[0], code)
 
-        def send(self, content, content_type, status=200, extra=None):
+        def send(self, content, content_type, status=200, extra=None, *, catalog_icon=False):
             if isinstance(content, str):
                 content = content.encode()
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(content)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", "private, max-age=86400" if catalog_icon else "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            self.send_header("Content-Security-Policy", "default-src 'none'; sandbox" if catalog_icon else
+                             "default-src 'self'; script-src 'self' 'unsafe-inline'; "
                              "style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; "
                              "base-uri 'none'; form-action 'self'; img-src 'self' blob:")
             for k, v in (extra or {}).items():
@@ -138,6 +140,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         return self.asset(route)
                     if route == "/api/crafting":
                         return self.js(ssm_demo.crafting())
+                    if route == "/api/crafting/icon":
+                        return self.icon(params.get("id", ""), True)
                     if route not in ("/api/session", "/api/profiles", "/api/entities",
                             "/api/entity-profile", "/api/analytics", "/api/rows", "/api/export",
                             "/api/chart-transactions", "/api/healthcare", "/api/picture"):
@@ -200,9 +204,18 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             mime = "text/javascript" if path.endswith(".js") else "text/css"
             return self.send((ROOT / path[1:]).read_bytes(), mime + "; charset=utf-8")
 
+        def icon(self, key, demo=False):
+            data = ssm_demo.crafting_icon(key) if demo else ssm_icons.read(Path(db_path).parent, key)
+            if data is None:
+                return self.js({"error": "Icon unavailable."}, 404)
+            mime = "image/png" if key.endswith(".png") else "image/svg+xml"
+            return self.send(data, mime, catalog_icon=True)
+
         def read_api(self, db, user, path, p, catalog=showcase):
             if path in DASHBOARD_ASSETS:
                 return self.asset(path)
+            if path == "/api/crafting/icon":
+                return self.icon(p.get("id", ""))
             if path == "/api/crafting":
                 try:
                     data = Path(db_path).with_name(ssm_crafting.FILENAME).read_bytes()

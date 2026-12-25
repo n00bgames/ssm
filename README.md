@@ -1,6 +1,6 @@
 # <img src="brand/ssm-icon.svg" alt="" width="36" height="36"> SSM — SEED Society Manager
 
-An independent community analytics project for the society-development MMO [SEED](https://seed.game/). The v0.4.1 prototype provides finance and society analytics with per-entity report access.
+An independent community project for the society-development MMO [SEED](https://seed.game/). SSM combines finance and society analytics, Seedling profiles and schedules, and an optional [crafting and skill catalog](#crafting-machines-and-skill-progression).
 
 ## Install on Windows or Linux
 
@@ -145,9 +145,24 @@ Supply `--end-day` for a nonstandard report filename. CLI analytics accepts `--s
 
 ## Limitations and next steps
 
-This is an early single-server prototype. The local Docker build passed Rust and Python tests with the native worker enabled. See [GitHub Actions](https://github.com/n00bgames/ssm/actions/workflows/ci.yml) for the latest build results. Entity names must be entered consistently; no rename or delete workflow yet. Unknown/incomplete windows are not verified from explicit export metadata. Historical revisions require manual adjudication, not currently exposed via UI. No production recipe data, forecasts, workforce scheduling or cross-entity consolidation yet. Resource flow totals capture only recorded events and are not a prediction of stock change. The statistical series retain nulls; aggregate rates and skills must not be interpreted as individual records. No exact real-time epoch is established.
+SSM runs on a single server. See [GitHub Actions](https://github.com/n00bgames/ssm/actions/workflows/ci.yml) for the latest build results. Enter entity names consistently because renaming is unavailable. Export metadata can leave reporting windows incomplete. Historical revisions require manual review. Crafting calculations use snapshot recipes and do not check society inventory. Resource totals reflect recorded events only. Aggregate rates and skills describe the society as a whole. No exact real-time epoch is established.
 
 Real game exports, databases and secrets are private and excluded from version control. Synthetic tests only are bundled. No official affiliation with SEED is claimed.
+
+## Crafting, machines and skill progression
+
+Open **Crafting** after signing in to browse items, compare recipes and machines, and follow prerequisite skills and training books. Enter the number of units you need to see whole batches, materials, surplus and base times. Expand an ingredient to plan that step separately. The public demo uses fictional data.
+
+### Installing the game catalog
+
+The repository and Docker image exclude SEED game data and artwork. Visit [TacoSeed’s SEED Tools](https://seed.tacobuild.com/) for game information and data access. The [Game Data API reference](https://seed.tacobuild.com/resource/api) describes TacoSeed’s separate, key-based API. SSM currently imports the extracted files shared by TacoSeed and does not call the API.
+
+1. Obtain a SEED data snapshot you have permission to use. Extract it under `game_data` in the checkout. The importer expects `game_data/staticdata/repositories`. Keep `subprojects` alongside `staticdata` for icons and include `DELETED_FILES.txt` when supplied.
+2. With the SSM container running, use Python 3.12 or later on the host. Install the Python dependencies in a virtual environment with `python -m pip install -r requirements.txt`.
+3. From the checkout run `python ssm_crafting.py game_data --docker`. For a native server replace `--docker` with `--directory PATH`, where PATH is the directory containing the SSM database.
+4. Reload SSM. All signed-in roles can browse the installed catalog. Repeat the import after updating the snapshot.
+
+The importer reads extracted files only. It saves `crafting-catalog.json` and `crafting-icons/` beside the database. Keep the source snapshot privately so you can regenerate these files after a restore. SQLite backups contain the database only.
 
 ## Attribution
 

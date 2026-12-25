@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 import ssm_crafting as craft
+import ssm_icons
 
 
 class CatalogTests(unittest.TestCase):
@@ -56,7 +57,30 @@ class CatalogTests(unittest.TestCase):
         craft.install(self.root, data)
         with self.assertRaises(ValueError):
             craft.install(self.root, {})
-        self.assertEqual(json.loads((self.root / craft.FILENAME).read_bytes()), data)
+        self.assertEqual(json.loads((self.root / craft.FILENAME).read_bytes()),
+                         {k: v for k, v in data.items() if k != "_artwork"})
+
+    def test_local_icon_by_inherited_name_and_content(self):
+        self.put("GameType", "bench", Tags=["ABSTRACT"], Icon={"Default": "Test-Press"},
+                 Info={"Name": "Press"}, ItemProperties={"Volume": 1})
+        folder = self.root / "subprojects"
+        folder.mkdir()
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg"><circle cx="4" cy="4" r="2"/></svg>'
+        (folder / "TEST-press.svg").write_bytes(svg)
+        data = craft.compile_catalog(self.root)
+        name = data["items"]["variant"]["icon"]
+        self.assertTrue(name.endswith(".svg"))
+        self.assertIsNone(data["items"]["book"]["icon"])
+        craft.install(self.root, data)
+        self.assertEqual(ssm_icons.read(self.root, name), svg)
+        self.assertIsNone(ssm_icons.read(self.root, "../" + name))
+        self.assertNotIn("_artwork", json.loads((self.root / craft.FILENAME).read_bytes()))
+
+    def test_icon_validation(self):
+        for child in ('<script/>', '<path onclick="x"/>', '<image href="file"/>',
+                      '<path fill="url(https://example.org)"/>'):
+            with self.assertRaises(ValueError):
+                ssm_icons.validate(('<svg xmlns="http://www.w3.org/2000/svg">'+child+'</svg>').encode(), ".svg")
 
     def test_reject_broken_references(self):
         self.put("GameType", "leaf", Tags=["ARCHIVED"])

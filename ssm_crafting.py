@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 
+import ssm_icons
+
 FILENAME = "crafting-catalog.json"
 EXCLUDE = {"ABSTRACT", "TEST", "ARCHIVED", "DISABLED"}
 
@@ -60,6 +62,7 @@ def compile_catalog(root):
     manifest = root / "DELETED_FILES.txt"
     lines = manifest.read_text(encoding="utf-8-sig").splitlines() if manifest.exists() else []
     removed = {x.strip().replace("\\", "/") for x in lines}
+    artwork = ssm_icons.Artwork(root, removed)
     version = re.search(r"release/([\d.]+)", lines[0]) if lines else None
     catalog = {"version": version[1] if version else None, "items": {}, "skills": {}, "recipes": []}
     skills = catalog["skills"]
@@ -70,6 +73,7 @@ def compile_catalog(root):
         # Only the explicit unlock relationship defines the progression graph.
         req = skill.get("UnlockedBySkill") or {}
         skills[key] = dict(name=skill["Name"], id=entry["UniqueId"],
+                           icon=artwork.lookup(skill.get("IconPath")),
                            category=skill.get("SkillCategory", "Other").removesuffix("_Category").replace("_", " "),
                            description=skill.get("Description"), max=skill.get("MaxLevel"),
                            xp=skill.get("BaseExperiencePerSimHour"),
@@ -96,6 +100,7 @@ def compile_catalog(root):
         if "RemedyTreatmentOutcomes" in entry:
             category = "Remedies"
         item = dict(name=info["Name"], id=entry["UniqueId"], category=category,
+                    icon=artwork.lookup(entry.get("Icon", {}).get("Default")),
                     subtype=" ".join(parts[1:]).title(), description=info.get("Description"),
                     volume=entry.get("ItemProperties", {}).get("Volume"),
                     uses=entry.get("Durability", {}).get("BaseMaxUses"),
@@ -128,12 +133,22 @@ def compile_catalog(root):
             manual=timing.get("ManualTimeInSeconds"), auto=timing.get("AutoTimeInSeconds"),
             skill=skill.get("Skill"), level=skill.get("Level"),
             trains=entry.get("SchematicProductionSkillXPContribution", {}).get("TrainedSkills", [])))
+    catalog["_artwork"] = artwork.payload
     return catalog
 
 
 def install(directory, data):
     if not all(data.get(key) for key in ("skills", "items", "recipes")):
         raise ValueError("Empty or incomplete crafting catalog")
+    # Publish new content-addressed files before swapping the catalog. Keep old
+    # images available for browsers still using the previous snapshot.
+    data = data.copy()
+    payload = data.pop("_artwork", {})
+    for group in ("items", "skills"):
+        for record in data[group].values():
+            if record.get("icon") and record["icon"] not in payload:
+                raise ValueError("Missing catalog icon")
+    ssm_icons.install(directory, payload)
     with tempfile.NamedTemporaryFile(dir=directory, delete=False, mode="w", encoding="utf8") as tmp:
         json.dump(data, tmp, allow_nan=False, separators=(",", ":"))
     os.replace(tmp.name, directory / FILENAME)
@@ -159,7 +174,7 @@ def main():
     else:
         install(args.directory, data)
     print("Installed", len(data["items"]), "items,", len(data["skills"]), "skills,",
-          len(data["recipes"]), "recipes")
+          len(data["recipes"]), "recipes,", len(data["_artwork"]), "icons")
 
 
 if __name__ == "__main__":

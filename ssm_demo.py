@@ -24,7 +24,7 @@ _snapshot = None
 
 def crafting():
     """Fictional definitions for the isolated visitor demo."""
-    return {
+    data = {
         "version": "Demo",
         "items": {
             "tea": dict(id=1, name="Basin Tea", category="Drinks", volume=0.5,
@@ -48,6 +48,28 @@ def crafting():
                  unresolved=[], manual=120, auto=None, skill="garden", level=1, trains=["garden"]),
         ],
     }
+    for group in ("items", "skills"):
+        for key, value in data[group].items():
+            value["icon"] = key + ".svg"
+    return data
+
+
+def crafting_icon(key):
+    # Original geometric examples. Demo image requests never read host files.
+    shapes = {
+        "tea.svg": "M9 25H46V36Q46 50 28 50T9 36Z M46 29H51Q62 36 46 41 M19 17L23 9 M31 17L35 9",
+        "bud.svg": "M32 55V36M32 40Q7 38 9 15Q32 16 32 40Q30 11 54 9Q57 35 32 40Z",
+        "leaf.svg": "M10 51Q4 9 54 9Q54 54 10 51L43 20M26 35V23M26 35H38",
+        "press.svg": "M9 54H55M14 54V14H50V54M32 14V30M22 30H42M24 43H40",
+        "pot.svg": "M16 49Q7 23 31 23T47 49Z M19 26Q28 -4 43 26 M49 39L57 24H52L45 31",
+        "guide.svg": "M12 12H50V53H12Z M22 12V53M29 23H43M29 32H39",
+        "garden.svg": "M31 54V26M31 45Q6 45 9 25Q31 28 31 45Q35 25 55 25Q54 47 31 45M31 26Q15 17 31 6Q49 17 31 26Z",
+        "brew.svg": "M23 8H41M28 8V26L12 51H52L36 26V8M22 36H42",
+    }
+    if key in shapes:
+        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+                f'<path d="{shapes[key]}" stroke="#ffd265" fill="#395845" stroke-width="4" '
+                'stroke-linejoin="round" stroke-linecap="round"/></svg>')
 
 
 def archive(tables):
