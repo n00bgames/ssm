@@ -3,11 +3,13 @@ from collections import defaultdict
 import secrets
 
 import ssm_auth as auth
+import ssm_branches
 
 WINDOWS = (7, 30, 90)
 
 
 def initialize(db):
+    ssm_branches.initialize(db)
     db.execute("""CREATE TABLE IF NOT EXISTS stockpile_goals(
         entity TEXT NOT NULL, resource TEXT NOT NULL,
         minimum INTEGER NOT NULL CHECK(minimum>=0),
@@ -23,6 +25,8 @@ def scope(db, user, data):
 
 
 def change(db, user, data):
+    if data.get("kind") == "business":
+        return ssm_branches.change(db, user, data)
     entity = scope(db, user, data)
     auth.require(db, user, "society.stockpiles", entity, "society")
     resource = data.get("resource")
@@ -86,7 +90,6 @@ def assess(points, latest, days, stale, goal):
 
 
 def summary(db, user, data, *, alerts=False):
-    entity = scope(db, user, data)
     window = int(data.get("window", 7))
     if window not in WINDOWS and not (alerts and 1 <= window <= 90):
         raise ValueError("Choose 7, 30 or 90 tau.")
@@ -94,6 +97,9 @@ def summary(db, user, data, *, alerts=False):
     end = int(data["end"]) if data.get("end") not in (None, "") else None
     if start < 0 or (end is not None and start > end):
         raise ValueError("Invalid stockpile range.")
+    if data.get("kind") == "business":
+        return ssm_branches.summary(db, user, data, start, end, window, assess)
+    entity = scope(db, user, data)
     editable = user["role"] == "host" or "society.stockpiles" in auth.permissions(db, user).get((entity, "society"), ())
     goals = {r["resource"]: dict(r) for r in db.execute(
         "SELECT resource,minimum,target,revision FROM stockpile_goals WHERE entity=?", (entity,))}
@@ -128,13 +134,30 @@ def summary(db, user, data, *, alerts=False):
     return result
 
 
-def alert_lines(db, user, entity, window):
-    result = summary(db, user, dict(entity=entity, kind="society", window=window), alerts=True)
+def alert_lines(db, user, entity, window, kind="society"):
+    if kind == "business":
+        auth.require(db,user,"reports.view",entity,kind)
+        lines = []
+        branches = db.execute("""SELECT id,name FROM stock_branches WHERE entity=? AND EXISTS
+            (SELECT 1 FROM branch_goals WHERE branch=stock_branches.id) ORDER BY name LIMIT 6""", (entity,))
+        for i, (key, name) in enumerate(branches):
+            if i == 5:
+                lines.append("More branches in SSM.")
+                break
+            result = summary(db, user, dict(entity=entity,kind=kind,window=window,branch=key), alerts=True)
+            lines.extend([name, *watch_lines(result,window)])
+        return lines
+    return watch_lines(summary(db,user,dict(entity=entity,kind=kind,window=window),alerts=True),window)
+
+
+def watch_lines(result, window):
     goals = [i for i in result["items"] if i["goal"]]
     if not goals:
         return []
     latest = result["latest"]
     if latest is None or result["stale"]:
+        if result.get("kind") == "business":
+            return ["Stock count missing or stale. Finish a new count before restocking."]
         return ["Stockpile snapshot missing or stale. Import new statistics before restocking."]
     lines = [f"Stock watch · τ {latest//24} · {window} tau trend"]
     for item in sorted(goals, key=lambda i: -(i["replenish"] or 0)):

@@ -2,6 +2,7 @@
 from contextlib import closing
 import csv
 import io
+import json
 import math
 import random
 import sqlite3
@@ -206,6 +207,15 @@ def build():
             (TOWN, "Bandage", 100, 250, "demo2"),
             (TOWN, "Grain", 200, 300, "demo3")])
         db.execute("INSERT INTO business_links(entity,owner,society) VALUES (?,?,?)", (SHOP, 1, TOWN))
+        for branch, name, offset in [(1, "Market", 0), (2, "Riverside", 30)]:
+            db.execute("INSERT INTO stock_branches VALUES(?,?,?,?,?)", (branch, SHOP, name, TOWN, name))
+            for tau in range(234,241):
+                containers = [{"name":"Counter", "items":[{"resource":"Bandage","quantity":20+offset}]},
+                              {"name":"Store room", "items":[{"resource":"Bandage","quantity":10+(240-tau)*3},
+                                                             {"resource":"Splint","quantity":18+offset}]}]
+                db.execute("INSERT INTO branch_stocktakes VALUES(?,?,1,?,?)",
+                           (branch,tau,json.dumps(containers),str(tau)))
+            db.execute("INSERT INTO branch_goals VALUES(?,?,?,?,?)", (branch,"Bandage",35,50,name))
         db.commit()
         roster(db)
         with db:

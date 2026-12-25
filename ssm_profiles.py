@@ -339,6 +339,9 @@ def details(db, user):
         link = links.get(name)
         association = link["society"] if link else None
         businesses.append({"name": name, "mine": name in mine,
+                           "stockAccess": (user["role"] == "host" or "reports.view" in rights.get((name,"business"), ()))
+                               and (link is not None or bool(db.execute(
+                                   "SELECT 1 FROM retained_entities WHERE entity=? AND kind='business'", (name,)).fetchone())),
                            "edit": name in mine or user["role"] == "host",
                            "editLogo": user["role"] == "host" or
                            "business.logo" in rights.get((name, "business"), set()),

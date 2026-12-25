@@ -28,13 +28,15 @@ import ssm_pitches
 import ssm_editorial
 import ssm_issues
 import ssm_stockpiles
+import ssm_branches
+import ssm_stock_scan
 import ssm_commands
 import ssm_delete
 import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/scan.js", "/stockpiles.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/scan.js", "/stockpiles.js", "/branches.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -156,7 +158,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         return self.icon(params.get("id", ""), True)
                     if route not in ("/api/session", "/api/profiles", "/api/entities",
                             "/api/entity-profile", "/api/analytics", "/api/rows", "/api/export",
-                            "/api/chart-transactions", "/api/healthcare", "/api/stockpiles", "/api/picture"):
+                            "/api/chart-transactions", "/api/healthcare", "/api/stockpiles", "/api/stockpiles/count", "/api/picture"):
                         raise auth.AuthError("Unavailable in the example world.")
                     with closing(ssm_demo.open_demo()) as demo:
                         return self.read_api(demo, ssm_demo.USER, route, params, demo_showcase)
@@ -269,10 +271,10 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 rights = auth.permissions(db, user)
                 return self.js([item for item in entities(db) if user["role"] == "host" or
                                 "reports.view" in rights.get((item["entity"], item["entity_kind"]), set())])
-            if path == "/api/stockpiles":
+            if path in ("/api/stockpiles", "/api/stockpiles/count"):
                 with db:
                     db.execute("BEGIN")
-                    result = ssm_stockpiles.summary(db, user, p)
+                    result = (ssm_branches.count if path.endswith("/count") else ssm_stockpiles.summary)(db, user, p)
                 return self.js(result)
             if path == "/api/healthcare":
                 with db:
@@ -354,8 +356,17 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             self.js({"error": "Not found"}, 404)
 
         def write_api(self, db, user, path, p, token):
+            if path == "/api/stockpiles/scan":
+                ssm_branches.access(db, user, p, True)
+                data = self.body(8*1024*1024)
+                fresh = auth.current(db, token)
+                if not fresh:
+                    raise auth.AuthError("Sign in required.", 401)
+                ssm_branches.access(db, fresh, p, True)
+                return self.js(ssm_stock_scan.scan(data, Path(db_path).parent))
             if path == "/api/stockpiles":
-                data = self.json_body()
+                # Drafts may contain up to 100 bounded JPEG review previews.
+                data = self.json_body(16*1024*1024)
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     fresh = auth.current(db, token)
