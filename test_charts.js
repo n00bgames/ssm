@@ -45,4 +45,8 @@ test('day detail requests use the displayed entity and selected metric',()=>{
   assert.deepEqual(Object.fromEntries(args),{
     entity:'Mill & Co',kind:'business',day:'3713',metric:'expenditure',offset:'25'
   });
+  const filtered=context.transactionPage({entity:'Mill & Co',entity_kind:'business'},
+    {sim_day:3713},'net',25,undefined,new Set(['Fees & Tax','Sale','']));
+  assert.deepEqual(new URLSearchParams(filtered.toString()).getAll('category'),['Fees & Tax','Sale','']);
+  assert.equal(filtered.get('offset'),'25');
 });

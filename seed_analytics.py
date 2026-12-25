@@ -227,7 +227,15 @@ def history_columns(table, parties):
     return [(c, k) for c, k in cols(table) if c not in ("sender", "recipient") or c in parties]
 
 
-def chart_transactions(db, entity, kind, day, metric, offset=0, *, parties=()):
+def category_clause(categories, params):
+    """Match whole exported category names. An omitted filter includes every category."""
+    if not categories:
+        return ""
+    params.extend(categories)
+    return " AND category IN (" + ",".join("?" for _ in categories) + ")"
+
+
+def chart_transactions(db, entity, kind, day, metric, offset=0, *, parties=(), categories=()):
     """Page through the same reconciled transactions used for a daily finance point."""
     if metric not in ("income", "expenditure", "net", "events", "closing_balance"):
         raise ValueError("Unknown finance metric.")
@@ -239,18 +247,22 @@ def chart_transactions(db, entity, kind, day, metric, offset=0, *, parties=()):
     if metric in ("income", "expenditure"):
         where += " AND direction=?"
         params.append("in" if metric == "income" else "out")
-    count, income, expense = db.execute(f"""SELECT COUNT(*),
+    where += category_clause(categories, params)
+    # The picker needs categories for the whole day, including later pages.
+    groups = db.execute(f"""SELECT category,COUNT(*),
         SUM(CASE WHEN direction='in' THEN amount ELSE 0 END),
         SUM(CASE WHEN direction='out' THEN amount ELSE 0 END)
-        FROM transactions WHERE {where}""", params).fetchone()
+        FROM transactions WHERE {where} GROUP BY category""", params).fetchall()
     # Stable tie breaks retain distinct occurrences of identical payments across pages.
     fields = [c for c, _ in history_columns("transactions", parties) if c != "sim_day"]
     items = records(db, f"""SELECT {','.join(fields)} FROM transactions WHERE {where}
         ORDER BY amount DESC,sim_hour,report_id,ordinal LIMIT 25 OFFSET ?""", (*params, offset))
-    return {"count": count, "income": income or 0, "expenditure": expense or 0, "items": items}
+    return {"count": sum(r[1] for r in groups), "income": sum(r[2] for r in groups),
+            "expenditure": sum(r[3] for r in groups), "items": items,
+            "categories": [r[0] for r in groups]}
 
 
-def browse(db,entity,kind,table,start=None,end=None,query="",limit=200,offset=0,*,parties=()):
+def browse(db,entity,kind,table,start=None,end=None,query="",limit=200,offset=0,*,parties=(),categories=()):
     columns=history_columns(table, parties)
     fields=[c for c,k in columns]
     clauses=["entity=?","entity_kind=?"]; p=[entity,kind]
@@ -262,6 +274,10 @@ def browse(db,entity,kind,table,start=None,end=None,query="",limit=200,offset=0,
             clauses.append("("+" OR ".join(f'instr(lower("{c}"),lower(?))>0' for c in searchable)+")")
             p.extend([query]*len(searchable))
     w=" AND ".join(clauses)
+    if categories:
+        if table != "transactions":
+            raise ValueError("Category filters require transaction records.")
+        w += category_clause(categories, p)
     return records(db,f"SELECT {','.join(fields)} FROM {table} WHERE {w} ORDER BY sim_hour DESC,report_id,ordinal LIMIT ? OFFSET ?",(*p,max(1,min(limit,1000000)),max(0,offset)))
 
 def main():

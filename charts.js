@@ -72,10 +72,39 @@ function paymentList(result,key,full){
   return list;
 }
 
-function transactionPage(report,point,key,offset,signal){
+function addCategories(args,categories){
+  for(const name of categories)args.append('category',name);
+  return args;
+}
+
+function categoryFilter(names,selected,onChange){
+  const box=el('div',undefined,'categoryFilter');
+  box.setAttribute('role','group');
+  box.setAttribute('aria-label','Transaction categories');
+  const choices=[null,...names.slice().sort((a,b)=>a.localeCompare(b))];
+  function mark(){
+    choices.forEach((name,i)=>box.children[i].setAttribute('aria-pressed',
+      name===null?selected.size===0:selected.has(name)));
+  }
+  for(const name of choices){
+    const choice=el('button',name===null?'All categories':name.trim()||'Uncategorized');
+    choice.type='button';
+    choice.onclick=()=>{
+      if(name===null)selected.clear();
+      else if(!selected.delete(name))selected.add(name);
+      mark();
+      onChange();
+    };
+    box.append(choice);
+  }
+  mark();
+  return box;
+}
+
+function transactionPage(report,point,key,offset,signal,categories=[]){
   const args=new URLSearchParams({entity:report.entity,kind:report.entity_kind,
     day:point.sim_day,metric:key,offset});
-  return api('/api/chart-transactions?'+args,{signal});
+  return api('/api/chart-transactions?'+addCategories(args,categories),{signal});
 }
 
 function openDay(report,point,previous,key,detail){
@@ -84,8 +113,9 @@ function openDay(report,point,previous,key,detail){
   const close=button('Close',()=>dialog.close());
   const content=el('div',undefined,'dayPayments'), controls=row();
   dialog.replaceChildren(row(title,close),pointHeading(point,previous,key),content,controls);
-  const controller=new AbortController();
-  dialog.onclose=()=>controller.abort();
+  let controller, picker;
+  const selected=new Set();
+  dialog.onclose=()=>controller?.abort();
   dialog.showModal();
   if(detail){
     content.append(detail(point,key,true));
@@ -96,19 +126,32 @@ function openDay(report,point,previous,key,detail){
     return;
   }
   async function page(offset){
+    controller?.abort();
+    controller=new AbortController();
+    const {signal}=controller;
     controls.replaceChildren();
     content.replaceChildren(note('Loading transactions…'));
     try{
-      const data=await transactionPage(report,point,key,offset,controller.signal);
+      const data=await transactionPage(report,point,key,offset,signal,selected);
+      if(signal.aborted)return;
+      if(!picker&&data.categories.length){
+        picker=categoryFilter(data.categories,selected,()=>page(0));
+        content.before(picker);
+      }
       const end=offset+data.items.length;
       content.replaceChildren(paymentList(data,key,true));
+      if(selected.size){
+        const total=key==='income'?data.income:key==='expenditure'?data.expenditure:null;
+        content.prepend(el('small','Filtered transactions · '+fmt(data.count)+
+          (total===null?'':' · '+chartLabel(key)+' '+fmt(total))));
+      }
       content.scrollTop=0;
       if(!data.count)return;
       controls.append(el('small',fmt(offset+1)+'–'+fmt(end)+' of '+fmt(data.count)+' · Largest first','grow'));
       if(offset)controls.append(button('Previous',()=>page(Math.max(0,offset-25))));
       if(end<data.count)controls.append(button('Next',()=>page(end)));
     }catch(e){
-      if(!controller.signal.aborted)content.replaceChildren(el('p',e.message,'bad'));
+      if(!signal.aborted)content.replaceChildren(el('p',e.message,'bad'));
     }
   }
   page(0);

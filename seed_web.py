@@ -104,7 +104,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     raise auth.AuthError("Invalid host.")
                 url = urlparse(self.path)
                 path = url.path
-                params = {k: v[0] for k, v in parse_qs(url.query, keep_blank_values=True).items()}
+                params = {k: v if k == "category" else v[0]
+                          for k, v in parse_qs(url.query, keep_blank_values=True).items()}
                 if not post:
                     if path in BRAND_ASSETS:
                         filename, mime = BRAND_ASSETS[path]
@@ -191,14 +192,16 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     end = int(p["end"]) if p.get("end") else None
                     if path == "/api/chart-transactions":
                         result = chart_transactions(db, name, kind, int(p["day"]), p["metric"],
-                                                    int(p.get("offset", 0)), parties=parties)
+                                                    int(p.get("offset", 0)), parties=parties,
+                                                    categories=p.get("category", ()))
                     elif path == "/api/analytics":
                         result = stats(db, name, kind, start, end, parties=parties)
                     else:
                         table = p["table"]
                         result = browse(db, name, kind, table, start, end, p.get("q", ""),
                                         1000000 if path == "/api/export" else int(p.get("limit", 200)),
-                                        int(p.get("offset", 0)), parties=parties)
+                                        int(p.get("offset", 0)), parties=parties,
+                                        categories=p.get("category", ()))
                 if path != "/api/export":
                     return self.js(result)
                 buf = io.StringIO()

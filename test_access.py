@@ -547,6 +547,46 @@ class AccessTests(unittest.TestCase):
         self.rule(person, "business", {"reports.view": "deny"})
         self.request("/api/export"+raw, self.user, status=403)
 
+    def test_category_filters_match_search_csv_and_chart_pages(self):
+        self.create()
+        self.rule("role:citizen", "business", {"reports.view": "allow", "transactions.sender": "allow"})
+        tx = [(4800, 200, "in", 5, "Sale", "Buyer", "Private", "Widget", 1, "completed")]*26
+        tx += [(4800, 200, "out", 4, "Sale Tax", "Shop", "Private", "", "", "completed"),
+               (4800, 200, "out", 3, "Fees & Tax", "Shop", "Private", "", "", "completed"),
+               (4800, 200, "in", 1, "", "Buyer", "Private", "", "", "completed")]
+        data = archive({"transactions": tx, "balance": [(4800, 200, 124, 131, 7)],
+                        "categories": [("Sale", 130, 0), ("Sale Tax", 0, 4), ("Fees & Tax", 0, 3), ("", 1, 0)]})
+        self.request("/api/import?entity=Oak&kind=business&filename=filters-day200.zip", self.host, data)
+        scope = "?entity=Oak&kind=business"
+        raw = scope + "&table=transactions&start=4800&end=4800"
+        rows = "/api/rows" + raw
+        chart = "/api/chart-transactions" + scope + "&day=200&metric=net"
+        selected = "&category=Sale&category=Fees+%26+Tax"
+        self.request(rows.replace("business", "society")+selected, self.user, status=403)
+        self.request(rows.replace("transactions", "balance")+selected, self.user, status=400)
+        self.assertEqual(len(self.request(rows, self.user)), 29)
+        self.assertEqual(len(self.request(rows+"&category=Sale", self.user)), 26)
+        self.assertEqual(len(self.request(rows+"&category=", self.user)), 1)
+        self.assertEqual(self.request(rows+"&category=Tax", self.user), [])
+        self.assertEqual(self.request(rows+selected+"&q=Private", self.user), [])
+        filtered = self.request(rows+selected, self.user)
+        self.assertEqual(len(filtered), 27)
+        self.assertEqual(self.request(rows+selected+"&limit=5&offset=25", self.user), filtered[25:])
+        self.assertEqual(self.request(rows+selected+"&q=Shop", self.user), [filtered[-1]])
+        exported = self.request("/api/export"+raw+selected+"&q=Shop", self.user)
+        csv_rows = list(csv.DictReader(exported.decode().splitlines()))
+        self.assertEqual([r["category"] for r in csv_rows], ["Fees & Tax"])
+        self.assertNotIn("recipient", csv_rows[0])
+        self.assertEqual(set(self.request(chart, self.user)["categories"]), {"", "Sale", "Sale Tax", "Fees & Tax"})
+        page = self.request(chart+selected, self.user)
+        self.assertEqual((page["count"], page["income"], page["expenditure"]), (27, 130, 3))
+        self.assertEqual(len(page["items"]), 25)
+        tail = self.request(chart+selected+"&offset=25", self.user)
+        self.assertEqual([r["category"] for r in tail["items"]], ["Sale", "Fees & Tax"])
+        self.assertNotIn("recipient", tail["items"][0])
+        self.assertEqual(self.request(chart.replace("net", "expenditure")+selected, self.user)["count"], 1)
+        self.assertEqual(self.request(chart+"&category=Missing", self.user)["count"], 0)
+
     def test_chart_transactions_scope_and_reconciliation(self):
         self.create()
         base = "/api/chart-transactions?entity=Oak&kind=business&day=100&metric="
