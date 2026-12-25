@@ -34,7 +34,7 @@ def initialize(db):
         CREATE INDEX IF NOT EXISTS seedlings_owner ON seedlings(owner);
         CREATE TABLE IF NOT EXISTS cultivators(
             owner INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-            name TEXT NOT NULL, PRIMARY KEY(owner,name));
+            name TEXT NOT NULL, level INTEGER, PRIMARY KEY(owner,name));
         CREATE TABLE IF NOT EXISTS schedule_names(
             kind TEXT NOT NULL, game_id INTEGER NOT NULL, name TEXT NOT NULL,
             updated_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
@@ -61,6 +61,8 @@ def initialize(db):
             entity TEXT NOT NULL, kind TEXT NOT NULL, metrics TEXT NOT NULL,
             PRIMARY KEY(entity,kind));
     """)
+    if not any(info[1] == "level" for info in db.execute("PRAGMA table_info(cultivators)")):
+        db.execute("ALTER TABLE cultivators ADD COLUMN level INTEGER")
 
 
 def image(data):
@@ -142,13 +144,20 @@ def cultivator_name(value):
     return name
 
 
-def cultivators(db, uid):
-    return sorted((r[0] for r in db.execute("SELECT name FROM cultivators WHERE owner=?", (uid,))),
-                  key=str.casefold)
+def cultivator_levels(db, uid):
+    return dict(db.execute("SELECT name,level FROM cultivators WHERE owner=?", (uid,)))
+
+
+def set_cultivator_level(db, uid, name, level):
+    if not name:
+        raise ValueError("Choose a Cultivator before setting its level.")
+    if level is not None and (type(level) is not int or not 0 <= level <= 2**53 - 1):
+        raise ValueError("Cultivator Level must be a nonnegative whole number or blank.")
+    db.execute("UPDATE cultivators SET level=? WHERE owner=? AND name=?", (level, uid, name))
 
 
 def remember_cultivator(db, uid, name, *, reuse=True):
-    names = cultivators(db, uid)
+    names = cultivator_levels(db, uid)
     for existing in names:
         if name.casefold() == existing.casefold():
             if reuse:
@@ -167,9 +176,15 @@ def edit_cultivator(db, uid, data):
         raise ValueError("Enter a Cultivator name.")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if previous:
-            if not db.execute("DELETE FROM cultivators WHERE owner=? AND name=?", (uid, previous)).rowcount:
+        if not previous:
+            remember_cultivator(db, uid, name, reuse=False)
+        else:
+            existing = cultivator_levels(db, uid)
+            if previous not in existing:
                 raise ValueError("Cultivator not found. Refresh the page.")
+        if previous and name != previous:
+            if any(n != previous and n.casefold() == name.casefold() for n in existing):
+                raise ValueError("That Cultivator is already saved.")
             for entry in list(seedlings(db, uid)):
                 profile = entry["profile"]
                 if profile.get("cultivator") != previous:
@@ -179,8 +194,12 @@ def edit_cultivator(db, uid, data):
                 profile["cultivator"] = name
                 db.execute("UPDATE seedlings SET profile=?,updated=CURRENT_TIMESTAMP WHERE owner=? AND id=?",
                            (validate(profile), uid, entry["id"]))
-        if name:
-            remember_cultivator(db, uid, name, reuse=False)
+            if name:
+                db.execute("UPDATE cultivators SET name=? WHERE owner=? AND name=?", (name, uid, previous))
+            else:
+                db.execute("DELETE FROM cultivators WHERE owner=? AND name=?", (uid, previous))
+        if name and "level" in data:
+            set_cultivator_level(db, uid, name, data["level"])
     return {"ok": True}
 
 
@@ -251,6 +270,8 @@ def save(db, uid, data):
             if canonical != saved["cultivator"]:
                 saved["cultivator"] = canonical
                 profile = validate(saved)
+        if "cultivatorLevel" in data:
+            set_cultivator_level(db, uid, saved["cultivator"], data["cultivatorLevel"])
         for entry in saved["businesses"]:
             if entry["business"] not in owned | previous:
                 raise ValueError("Choose a business linked to your account.")
@@ -322,8 +343,9 @@ def details(db, user):
                    FROM image_reviews WHERE submitter=?""", (uid,))]
     names = {f"{kind}:{gid}": name for kind, gid, name in db.execute(
         "SELECT kind,game_id,name FROM schedule_names")}
+    levels = cultivator_levels(db, uid)
     return {"email": email, "avatar": avatar, "seedlings": roster, "submissions": submissions,
-            "cultivators": cultivators(db, uid),
+            "cultivators": sorted(levels, key=str.casefold), "cultivatorLevels": levels,
             "scheduleNames": names,
             "societies": societies, "businesses": businesses}
 

@@ -195,6 +195,9 @@ def build():
         db.execute("INSERT INTO business_links(entity,owner,society) VALUES (?,?,?)", (SHOP, 1, TOWN))
         db.commit()
         roster(db)
+        with db:
+            profiles.set_cultivator_level(db, USER["id"], "SkyGardener", 24)
+            profiles.set_cultivator_level(db, USER["id"], "RiverGardener", 12)
         for entity, kind, metrics in ((TOWN, "society", ["PopulationCount", "AverageMood", "SocietyGDP"]),
                                       (SHOP, "business", ["income", "expenditure", "net"])):
             auth.save_rules(db, {"subject": "role:guest", "kind": kind, "entity": entity,

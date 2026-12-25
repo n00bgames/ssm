@@ -255,6 +255,7 @@ a.entry:hover,a.entry>:last-child{color:var(--sun);text-decoration:none}
 .cultivatorEntry{padding:12px 0;border-bottom:1px solid var(--edge);margin-bottom:12px}
 .cultivatorEntry a{display:block;margin-top:6px;font-size:14px}
 #user .cultivators .row{align-items:end;gap:10px}
+#user .cultivators label:has(input[type=number]){flex:0 1 146px}
 .cultivators>small{display:block;margin-top:12px}
 .cultivatorFilter{align-items:center;margin:20px 0 12px}
 .cultivatorFilter .grow{max-width:340px}
