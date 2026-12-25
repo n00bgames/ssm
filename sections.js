@@ -608,10 +608,14 @@ async function showcaseSettings(id){
 function seedPhoto(s){
   return photo(s.profile.name,s.portrait&&picture('seedling',{id:s.id}));
 }
+function saveFile(blob,name,lifetime){
+  if(typeof window.ssmAndroidSave==='function')return window.ssmAndroidSave(blob,name);
+  const url=URL.createObjectURL(blob),a=el('a');
+  a.href=url;a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),lifetime);
+}
 function exportProfile(s){
-  const url=URL.createObjectURL(new Blob([JSON.stringify(s.profile)],{type:'application/json'}));
-  const a=el('a');a.href=url;a.download=seedlingLabel(s.profile)+'.json';a.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  saveFile(new Blob([JSON.stringify(s.profile)],{type:'application/json'}),seedlingLabel(s.profile)+'.json',1000);
 }
 function roster(query){
   const page=$('seedlings'), grid=el('div',undefined,'directoryGrid');
@@ -1392,9 +1396,7 @@ async function loadBackups(){
         const response=await fetch('/api/admin/backups/download',{method:'POST',body,
           headers:{'Content-Type':'application/json','X-SSM-Request':'1'}});
         if(!response.ok)throw Error((await response.json()).error);
-        const url=URL.createObjectURL(await response.blob()), a=el('a');
-        a.href=url;a.download=copy.name;a.click();
-        setTimeout(()=>URL.revokeObjectURL(url),60000);
+        saveFile(await response.blob(),copy.name,60000);
         result.textContent='Download started. Store this copy privately.';
       }catch(e){result.textContent=e.message}
       finally{save.disabled=false}

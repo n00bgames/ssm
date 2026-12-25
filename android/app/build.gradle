@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Only the site origin is compiled into the app. Never embed credentials.
+def site = providers.gradleProperty('ssmOrigin').orElse('https://ssm.example.org').get()
+def uri = new URI(site)
+if (uri.scheme != 'https' || !uri.host || uri.rawAuthority != uri.host || uri.rawPath ||
+        uri.rawQuery != null || uri.rawFragment != null) {
+    throw new GradleException('Use -PssmOrigin=https://your.domain without a path, credentials or port.')
+}
+def releaseName = rootProject.file('../VERSION').text.trim()
+def parts = releaseName.tokenize('.').collect { it.toInteger() }
+
+android {
+    namespace 'app.n00bgames.ssm'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.n00bgames.ssm'
+        minSdk 26
+        targetSdk 35
+        versionCode parts[0] * 1000000 + parts[1] * 1000 + parts[2]
+        versionName releaseName
+        buildConfigField 'String', 'SITE', '"' + site + '"'
+    }
+    buildFeatures { buildConfig true }
+    buildTypes {
+        debug { applicationIdSuffix '.debug' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.named('preBuild').configure {
+    doFirst {
+        if (!providers.gradleProperty('ssmOrigin').isPresent()) {
+            throw new GradleException('Set -PssmOrigin=https://your.domain to your SSM server.')
+        }
+    }
+}
