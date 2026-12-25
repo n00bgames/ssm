@@ -392,10 +392,48 @@ $('permissionForm').onsubmit=async event=>{
 };
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 function panel(title,child){let p=el('section',undefined,'panel');p.append(el('h2',title),child);return p}
-function table(rows,action){let w=el('div',undefined,'tablewrap');if(!rows.length){w.append(el('p','No records in this range.','muted'));return w}let keys=Object.keys(rows[0]).filter(k=>!['entity','entity_kind','report_id','ordinal'].includes(k));let t=el('table'),head=el('thead'),body=el('tbody'),r=el('tr');let direction=1;
-if(action)r.append(el('th','Action'));
-function draw(data){body.replaceChildren();for(let item of data){let tr=el('tr');if(action){const cell=el('td');cell.append(action(item));tr.append(cell)}for(let key of keys){let v=item[key];tr.append(el('td',fmt(v),typeof v==='number'?'num':''))}body.append(tr)}}
-keys.forEach(key=>{let th=el('th',key.replaceAll('_',' '));if(typeof rows[0][key]==='number')th.className='num';th.onclick=()=>{direction*=-1;draw([...rows].sort((a,b)=>direction*(typeof a[key]==='number'&&typeof b[key]==='number'?a[key]-b[key]:String(a[key]??'').localeCompare(String(b[key]??'')))))};r.append(th)});head.append(r);t.append(head,body);w.append(t);draw(rows);return w}
+function table(rows,action){
+  const wrap=el('div',undefined,'tablewrap');
+  if(!rows.length){
+    wrap.append(el('p','No records in this range.','muted'));
+    return wrap;
+  }
+  // Align the entire column, including its header and any missing-value dashes.
+  // A metric can be missing for every row in the selected range.
+  const columns=Object.keys(rows[0])
+    .filter(key=>!['entity','entity_kind','report_id','ordinal'].includes(key))
+    .map(key=>({key,cls:rows.every(row=>row[key]==null||typeof row[key]==='number')?'num':''}));
+  const grid=el('table'),head=el('thead'),body=el('tbody'),header=el('tr');
+  let direction=1;
+  if(action)header.append(el('th','Action'));
+  function draw(data){
+    body.replaceChildren();
+    for(const item of data){
+      const tr=el('tr');
+      if(action){
+        const cell=el('td');
+        cell.append(action(item));
+        tr.append(cell);
+      }
+      for(const {key,cls} of columns)tr.append(el('td',fmt(item[key]),cls));
+      body.append(tr);
+    }
+  }
+  for(const {key,cls} of columns){
+    const th=el('th',key.replaceAll('_',' '),cls);
+    th.onclick=()=>{
+      direction*=-1;
+      draw([...rows].sort((a,b)=>direction*(typeof a[key]==='number'&&typeof b[key]==='number'
+        ?a[key]-b[key]:String(a[key]??'').localeCompare(String(b[key]??'')))));
+    };
+    header.append(th);
+  }
+  head.append(header);
+  grid.append(head,body);
+  wrap.append(grid);
+  draw(rows);
+  return wrap;
+}
 function cards(items){let c=el('div',undefined,'cards');for(let [name,value,sub] of items){let x=el('div',undefined,'metric');let tone='';if(value!=null&&value!==0){if(name==='Income')tone='good';if(name==='Expenditure')tone='bad';if(name==='Net cash flow'||name==='Net flow')tone=value<0?'bad':'good'}x.append(el('small',name),el('strong',fmt(value),tone),el('small',sub||''));c.append(x)}return c}
 function render(){let d=state.data,f=d.finance,s=d.society,target=$('content');target.replaceChildren();for(let b of $('tabs').children)b.classList.toggle('active',b.textContent===state.tab);let balance=f.latest_balance[0]?.closing_balance;let hasFinance=d.coverage.some(r=>r.report_kind==='finance');if(!hasFinance&&['Overview','Finances'].includes(state.tab))target.append(panel('Finance coverage',el('p','No finance exports for this entity. Finance totals below are empty, not measured zero.','muted')));
 if(state.tab==='Overview'){target.append(cards([['Latest balance',balance,'Last observed snapshot'],['Income',f.income],['Expenditure',f.expenditure],['Net cash flow',f.net],['Transactions',f.transactions],['Population',s.series.at(-1)?.PopulationCount]]));target.append(metricChart(f.by_tau,['net','income','expenditure','events'],'Financial flow by tau'));if(s.series.length)target.append(metricChart(s.series,Object.keys(s.metric_changes),'Society metric history'));target.append(panel('Report coverage',table(d.coverage.map(({hash,...r})=>r))))}
