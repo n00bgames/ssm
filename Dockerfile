@@ -29,6 +29,7 @@ LABEL org.opencontainers.image.title="SEED Society Manager" org.opencontainers.i
 COPY --from=rust-build /build/target/release/seed-core /usr/local/bin/seed-core
 COPY brand/ssm.svg brand/ssm-icon.svg brand/favicon.ico ./brand/
 COPY login.html setup_host.py ssm_auth.py ssm_deploy.py test_access.py ./
+COPY ssm_registration.py test_registration.py pending.html ./
 COPY seed_analytics.py seed_native.py seed_web.py dashboard.html ssm_update.py VERSION install.sh install.bat test_seed_analytics.py test_seed_native.py test_ssm_update.py ./
 # Runs application regression tests through the real Rust binary; any missing
 # or incompatible worker fails the image build rather than falling back.

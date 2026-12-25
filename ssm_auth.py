@@ -32,11 +32,21 @@ def initialize(db):
             id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
             email TEXT UNIQUE COLLATE NOCASE, role TEXT NOT NULL,
             enabled INTEGER NOT NULL DEFAULT 1, password_hash TEXT NOT NULL);
-        CREATE UNIQUE INDEX IF NOT EXISTS single_host ON accounts(role) WHERE role='host';
+        -- The first Host still requires terminal setup. Further Hosts require Host approval.
+        DROP INDEX IF EXISTS single_host;
         CREATE TABLE IF NOT EXISTS sessions(
             digest BLOB PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id)
             ON DELETE CASCADE, expires INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account);
+        CREATE TABLE IF NOT EXISTS registrations(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            email TEXT UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, profile TEXT NOT NULL,
+            portrait BLOB, level INTEGER, revision INTEGER NOT NULL DEFAULT 1,
+            submitted TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS applicant_sessions(
+            digest BLOB PRIMARY KEY, application INTEGER NOT NULL REFERENCES registrations(id)
+            ON DELETE CASCADE, expires INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS applicant_owner ON applicant_sessions(application);
         CREATE TABLE IF NOT EXISTS access_rules(
             subject TEXT NOT NULL, kind TEXT NOT NULL, entity TEXT NOT NULL,
             capability TEXT NOT NULL, allowed INTEGER NOT NULL CHECK(allowed IN (0,1)),
@@ -90,7 +100,7 @@ def matches(password, encoded):
 
 
 def setup_host(db, username, password, email="", *, reset=False):
-    """Terminal only. No HTTP route can create, replace or demote the host."""
+    """Terminal bootstrap and named Host password recovery."""
     username, email = profile(username, email)
     hashed = encode(password)
     with db:
@@ -130,17 +140,32 @@ def digest(token):
     return hashlib.sha256(token.encode()).digest()
 
 
+def applicant_session(db, application):
+    token = "pending." + secrets.token_urlsafe(32)
+    now = int(time.time())
+    db.execute("DELETE FROM applicant_sessions WHERE expires<=?", (now,))
+    db.execute("INSERT INTO applicant_sessions VALUES(?,?,?)", (digest(token), application, now+SESSION_SECONDS))
+    return token
+
+
 def login(db, identity, password, limiter, address):
     identity = _text(identity).lower()[:255]
     limiter.check(address, identity)
-    row = db.execute("SELECT id,enabled,password_hash FROM accounts WHERE username=? OR email=?",
-                     (identity, identity)).fetchone()
+    row = db.execute("""SELECT id,enabled,password_hash,0 AS pending FROM accounts WHERE username=? OR email=?
+                      UNION ALL SELECT id,1,password_hash,1 FROM registrations WHERE username=? OR email=?""",
+                     (identity,)*4).fetchone()
     encoded = row["password_hash"] if row else "scrypt-v1$" + "0"*32 + "$" + "0"*64
     if not matches(password, encoded) or not row or not row["enabled"]:
         raise AuthError("Incorrect username, email or password.", 401)
     token = secrets.token_urlsafe(32)
     now = int(time.time())
     with db:
+        if row["pending"]:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM registrations WHERE id=? AND password_hash=?",
+                              (row["id"], encoded)).fetchone():
+                raise AuthError("Please sign in again.", 401)
+            return applicant_session(db, row["id"])
         db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
         # Account changes during verification cannot revive a revoked session.
         saved = db.execute("""INSERT INTO sessions(digest,account,expires)
@@ -185,6 +210,9 @@ def save_account(db, data):
     hashed = encode(password) if password or uid is None else None
     try:
         with db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM registrations WHERE username=? OR email=?", (username,email)).fetchone():
+                raise ValueError("Username or email is reserved by a pending registration.")
             if uid is None:
                 uid = db.execute("""INSERT INTO accounts(username,email,role,enabled,password_hash)
                     VALUES(?,?,?,?,?)""", (username, email, role, enabled, hashed)).lastrowid

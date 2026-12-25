@@ -31,6 +31,13 @@ button:hover{background:#ffda6a}button:disabled{opacity:.65;cursor:wait}
       border:1px solid #786735;border-radius:30px;font-weight:650;margin-top:12px;padding:10px 14px}
 .demo:hover{border-color:#ffc21a;background:#ffc21a0d}
 .demoHint{text-align:center;font-size:13px;margin-top:8px}
+#join{background:transparent;color:#ffc21a;border:1px solid #ffc21a;margin-top:12px}
+#join:hover{background:#ffc21a18}
+#register{margin-top:12px}
+#signupError{color:#ff997b}
+#back{margin-top:10px;background:transparent;color:#faf7e8}
+#register small{font-weight:400;color:#c3c1b7}
+[hidden]{display:none!important}
 :focus-visible{outline:3px solid #ffc21a;outline-offset:3px}
 p{color:#c3c1b7;margin:12px 0 0}#error{color:#ff997b}#error:empty{display:none}
 #spotlight{margin-top:20px;padding:22px 28px;overflow-wrap:anywhere}
@@ -56,8 +63,24 @@ dt{color:#c3c1b7}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;c
 <p id="error" role="alert"></p>
 <button id="submit" type="submit">Sign in</button>
 </form>
-<a class="demo" href="/demo/">Explore demo <span aria-hidden="true">→</span></a>
-<p class="demoHint">Read-only sample data · No sign-in required</p>
+<button type="button" id="join" hidden>Sign Me Up!</button>
+<form id="register" method="post" hidden>
+<p>Reserve your username. On the next screen you can add a screenshot and edit your main Seedling while you wait for approval.</p>
+<label>Username<input name="username" required maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+<label>Cultivator name<input name="cultivator" required maxlength="100"></label>
+<label>Society<input name="society" required maxlength="256"></label>
+<label>Main character name<input name="name" required maxlength="100"></label>
+<label>Email <small>(optional)</small><input type="email" name="email" maxlength="254" autocomplete="email"></label>
+<label>Password <small>15–256 characters</small><input name="password" type="password" autocomplete="new-password" required minlength="15" maxlength="256"></label>
+<label>Confirm password<input id="confirmSignup" type="password" autocomplete="new-password" required minlength="15" maxlength="256"></label>
+<p id="signupError" role="alert"></p>
+<button id="apply" type="submit">Sign Me Up!</button>
+<button id="back" type="button">Back to sign in</button>
+</form>
+<div id="demoLink">
+  <a class="demo" href="/demo/">Explore demo <span aria-hidden="true">→</span></a>
+  <p class="demoHint">Read-only sample data · No sign-in required</p>
+</div>
 </section>
 <section id="spotlight" aria-labelledby="featured" hidden>
 <header>
@@ -105,7 +128,7 @@ async function spotlight(){
 async function init(){
   try {
     const data = await (await fetch('/api/session')).json();
-    if(data.user) return openDashboard();
+    if(data.user||data.pending) return openDashboard();
     if(!data.ready){
       $('title').textContent='Host setup required';
       $('status').textContent='The server owner needs to create the host account from the server terminal. Refresh this page when setup is complete.';
@@ -113,9 +136,37 @@ async function init(){
     }
     $('status').hidden=true;
     $('login').hidden=false;
+    $('join').hidden=false;
     spotlight().catch(()=>{});
   }catch{ $('status').textContent='Unable to reach the server. Refresh to retry.' }
 }
+function signingUp(active){
+  $('title').textContent=active?'Request an account':'Sign in';
+  $('login').hidden=$('join').hidden=$('demoLink').hidden=active;
+  $('register').hidden=!active;
+  $('signupError').textContent='';
+  $('password').value='';
+  if(!active)$('register').reset();
+  (active?$('register').elements.username:$('identity')).focus();
+}
+$('join').onclick=()=>signingUp(true);
+$('back').onclick=()=>signingUp(false);
+$('register').onsubmit=async event=>{
+  event.preventDefault();
+  const fields=Object.fromEntries(new FormData(event.target));
+  if(fields.password!==$('confirmSignup').value){
+    $('signupError').textContent='The passwords do not match.';return;
+  }
+  $('apply').disabled=$('back').disabled=true;
+  $('signupError').textContent='';
+  try{
+    const response=await fetch('/api/register',{method:'POST',
+      headers:{'Content-Type':'application/json','X-SSM-Request':'1'},body:JSON.stringify(fields)});
+    if(response.ok)return location.replace('/');
+    $('signupError').textContent=(await response.json()).error;
+  }catch{$('signupError').textContent='Unable to register. Please retry.'}
+  finally{$('apply').disabled=$('back').disabled=false}
+};
 $('login').onsubmit=async event=>{
   event.preventDefault();
   $('submit').disabled=true;

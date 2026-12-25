@@ -34,7 +34,7 @@ docker compose logs -f seed
 
 ## Create the host and sign in
 
-Until the first host exists, the web application displays a setup notice and blocks access to reports and uploads. There is no default password or web registration. Run setup from a trusted terminal in the installation directory after the service starts.
+Until the first Host exists, the web application displays a setup notice and blocks registration, reports and uploads. There is no default password. Run setup from a trusted terminal in the installation directory after the service starts.
 
 On Windows run `.\setup-host.bat`. On any Docker Compose host run the equivalent command below.
 
@@ -42,13 +42,27 @@ On Windows run `.\setup-host.bat`. On any Docker Compose host run the equivalent
 docker compose exec seed python setup_host.py --db /data/seed.sqlite3
 ```
 
-Choose a username, optional email and a password of 15–256 characters. Password entry is hidden. Setup refuses to overwrite an existing host. For recovery append `--reset-password` to the same command, then enter the existing host username and a new password. This revokes all host sessions. For a non-Docker installation use `python setup_host.py --db seed.sqlite3` with the same database path the server uses.
+Choose a username, optional email and a password of 15–256 characters. Password entry is hidden. Setup refuses to overwrite an existing host. For recovery append `--reset-password` to the same command, then enter the existing host username and a new password. This revokes that Host’s sessions. For a non-Docker installation use `python setup_host.py --db seed.sqlite3` with the same database path the server uses.
 
 Refresh http://127.0.0.1:28467 and sign in with the username or email. Both identifiers are case insensitive. The host can open **Settings → Manage access** to create users, change roles, disable accounts and reset passwords. Email is a login identifier only. Users can change their own passwords. Changes to account details and passwords revoke that user's sessions.
 
+### Registration and approval
+
+Choose **Sign Me Up!** on the sign-in page. Enter a username, password, Cultivator name, society and main character name. Email is optional. The username and any email are reserved until a reviewer decides. Use the same credentials to return to the pending profile. Save the main Seedling’s details and an optional screenshot. Pending sessions can only work on their own application.
+
+Open **Settings → Registration requests** to approve or reject an applicant. Reviewers can see the username and self-reported game identities. Verify those details before assigning a role. The queue covers the entire SSM instance.
+
+| Reviewer | Ranks they can grant |
+| --- | --- |
+| Host | Guest, Citizen, Parliament, Leader, Host |
+| Leader | Guest, Citizen, Parliament |
+| Parliament | Guest, Citizen |
+
+Only an existing Host can grant full Host access, and must confirm the applicant’s username. Approval creates the account and first Seedling, queues the portrait for separate Host image review and ends the pending session. Sign in again for member access. The society field does not grant report permissions. Rejection deletes the draft and releases the reserved identifiers. Earlier database backups can still contain application data.
+
 ### Grant access
 
-- **Host** has full access to all businesses and societies, account management and software updates. Only the setup script can create the single host.
+- **Host** has full access to all businesses and societies, account management and software updates. Only the setup script can create the first Host. Additional Hosts require Host approval through registration.
 - **Leader**, **Parliament**, **Citizen** and **Guest** each require a login. Each account has one role across the instance. These roles have no initial grants and do not inherit from one another.
 - In **Report permissions**, pick a role or person, entity type and exact case-sensitive name. Choose an existing name or type one to authorize a first upload. Businesses and societies with matching names are distinct.
 - **View reports** permits analytics, history, raw rows and CSV export for that entity. **Post reports** allows ZIP imports for it, independently of View. Both apply to all valid report types for the chosen entity. The host can import a new entity directly.

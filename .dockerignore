@@ -46,6 +46,9 @@
 !login.html
 !setup_host.py
 !ssm_auth.py
+!ssm_registration.py
+!test_registration.py
+!pending.html
 !test_access.py
 !brand/
 !brand/ssm.svg

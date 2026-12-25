@@ -149,6 +149,12 @@ a{color:var(--sun);text-underline-offset:3px}
 <section id="user" hidden></section>
 <section id="settings" hidden>
 <h2>Settings</h2>
+<section class="panel" id="registrations" hidden>
+  <div class="row"><h2 class="grow">Registration requests</h2><button id="reloadRegistrations">Refresh requests</button></div>
+  <p class="muted">Verify the applicant’s in-game identity before choosing a rank. Society names are self-reported. Approval grants the selected role’s permissions. A Host reviews portraits separately.</p>
+  <p id="registrationStatus" role="status"></p>
+  <div id="registrationList"></div>
+</section>
 <div class="row actions">
   <button id="passwordToggle">Change password</button>
   <button id="adminToggle" class="hidden">Manage access</button>
