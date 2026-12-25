@@ -20,6 +20,8 @@ COPY ssm_scan.py scan.js test_scan.py ./
 COPY ssm_demo.py ssm_backup.py ./
 COPY ssm_newsroom.py ssm_pitches.py test_newsroom.py ./
 COPY ssm_editorial.py editorial_worker.py test_editorial.py ./
+COPY ssm_issues.py issues.js issues.css test_issues.py ./
+COPY ssm_discord.py ssm_commands.py test_discord.py ./
 COPY ssm_crafting.py ssm_icons.py test_crafting.py crafting.js ./
 LABEL org.opencontainers.image.title="SEED Society Manager" org.opencontainers.image.source="https://github.com/n00bgames/ssm"
 COPY --from=rust-build /build/target/release/seed-core /usr/local/bin/seed-core

@@ -8,6 +8,13 @@
 !ssm_scan.py
 !ssm_newsroom.py
 !ssm_editorial.py
+!ssm_issues.py
+!ssm_discord.py
+!ssm_commands.py
+!test_discord.py
+!issues.js
+!issues.css
+!test_issues.py
 !editorial_worker.py
 !test_editorial.py
 !ssm_pitches.py
