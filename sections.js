@@ -440,11 +440,19 @@ function roster(){
       if(!p[key].length)continue;
       const details=el('details');
       details.append(el('summary',labelFor(key)+' · '+p[key].length));
-      for(const item of p[key])details.append(note(fields.map(f=>item[f]).filter(Boolean).join(' · ')));
+      for(const item of p[key]){
+        details.append(note(fields.map(f=>item[f]).filter(Boolean).join(' · ')));
+        if(item.priorities){
+          const list=el('ol');
+          for(const priority of item.priorities)list.append(el('li',priorityText(priority,profiles.scheduleNames)));
+          details.append(list);
+        }
+      }
       card.append(details);
     }
     if(p.notes)card.append(el('p',p.notes,'message'));
-    const actions=row(button('Edit',()=>editSeedling(s),'primary'),button('Export JSON',()=>exportProfile(s)));
+    const actions=row(button('Edit',()=>editSeedling(s),'primary'),
+      button('Schedule',()=>editSeedling(s,null,true)),button('Export JSON',()=>exportProfile(s)));
     if(s.portrait)actions.append(button('Submit as user image',async()=>{
       const response=await fetch(picture('seedling',{id:s.id}));
       if(!response.ok)throw Error('Portrait unavailable.');
@@ -518,9 +526,9 @@ function toBase64(file){
     reader.readAsDataURL(file);
   });
 }
-function editSeedling(s,business){
-  const dialog=$('editor'), form=el('form'), p=s?.profile||{}, profile={};
-  const title=el('h2',s?'Edit Seedling':'New Seedling');
+function editSeedling(s,business,scheduleOnly=false){
+  const dialog=$('editor'), form=el('form'), p=s?.profile||{}, profile=scheduleOnly?{...p}:{};
+  const title=el('h2',scheduleOnly?p.name+' · Scheduler':s?'Edit Seedling':'New Seedling');
   title.id='editorTitle';
   const file=imageInput(), preview=el('div'), fields={};
   let clear=false,url;
@@ -546,25 +554,33 @@ function editSeedling(s,business){
     control.value=p[key]??'';
     basic.append(labeled(label,control));
   }
-  form.append(basic);
+  if(scheduleOnly)form.replaceChildren(title);
+  else form.append(basic);
   const groups=[];
+  const schedule=scheduleEditor(p.schedules||[],profiles.scheduleNames);
   for(const [key,keys] of Object.entries(groupFields)){
+    if(key==='schedules'||scheduleOnly)continue;
     const entries=[...(p[key]||[])];
     if(key==='businesses'&&business)entries.push({business});
     const group=groupEditor(key,keys,entries,profile);
     form.append(group.box);groups.push(group);
   }
-  const save=el('button','Save Seedling','primary'), error=el('span','','bad');
+  form.append(schedule.box);
+  const save=el('button',scheduleOnly?'Save schedule':'Save Seedling','primary'), error=el('span','','bad');
   error.role='alert';
   const actions=row(save,button('Cancel',()=>dialog.close()),error);
   actions.classList.add('saveBar');form.append(actions);
   form.onsubmit=async event=>{
     event.preventDefault();save.disabled=true;
     try{
-      for(const [key,control] of Object.entries(fields))profile[key]=control.value;
-      profile.age=profile.age===''?null:Number(profile.age);
-      for(const group of groups)group.collect();
-      const data={id:s?.id,profile}, selected=file.files[0];
+      if(!scheduleOnly){
+        for(const [key,control] of Object.entries(fields))profile[key]=control.value;
+        profile.age=profile.age===''?null:Number(profile.age);
+        for(const group of groups)group.collect();
+      }
+      const {blocks,changes}=schedule.collect();
+      profile.schedules=blocks;
+      const data={id:s?.id,profile,scheduleNames:changes}, selected=!scheduleOnly&&file.files[0];
       if(selected){checkFile(selected);data.portrait=await toBase64(selected)}
       else if(clear)data.portrait=null;
       await post('/api/seedlings',data);
@@ -575,7 +591,9 @@ function editSeedling(s,business){
   };
   dialog.replaceChildren(form);
   dialog.onclose=()=>{if(url)URL.revokeObjectURL(url)};
-  dialog.showModal();fields.name.focus();dialog.scrollTop=0;
+  dialog.showModal();
+  if(!scheduleOnly)fields.name.focus();
+  dialog.scrollTop=0;
 }
 
 async function refresh(name,kind){

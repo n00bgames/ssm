@@ -1,4 +1,59 @@
 [hidden],.hidden{display:none!important}
+#editor:has(.scheduler){width:min(1060px,96vw)}
+.scheduler{border-top:1px solid var(--edge);padding-block:15px;min-width:0}
+.scheduler h3{margin:0}
+.scheduleHeading,.scheduler .row{display:flex;align-items:center;gap:9px;justify-content:space-between}
+.scheduler button{min-height:34px;padding:6px 12px;font-size:13px}
+.weekDays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;background:var(--field);padding:6px;border-radius:14px;margin:14px 0}
+.weekDays button{border-radius:9px;border-color:transparent;background:transparent;color:var(--muted);padding:5px 0}
+.weekDays button[aria-pressed=true]{background:var(--sun);color:var(--bg)}
+.scheduleGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.dayScroll,.eventPane{overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.scheduler{--day-height:clamp(275px,calc(92dvh - 368px),555px)}
+.dayScroll{height:var(--day-height);margin-block:10px;scrollbar-gutter:stable}
+.dayTrack{--hour:44px;--gutter:56px;position:relative;padding-bottom:2px}
+.dayTrack .hourSlot{display:flex;width:100%;height:var(--hour);justify-content:start;align-items:start;border-radius:0;border:0;border-top:1px solid var(--edge);background:transparent;padding:4px;color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+.dayTrack .hourSlot:hover,.dayTrack .hourSlot:focus-visible{background:var(--raised);color:var(--sun)}
+.scheduler [data-color=violet]{--tint:#cc91ff}
+.scheduler [data-color=amber]{--tint:#ffb74c}
+.scheduler [data-color=green]{--tint:#67dda4}
+.scheduler [data-color=blue]{--tint:#7bcfff}
+.scheduler [data-color=rose]{--tint:#ff98b1}
+.dayTrack .eventTile{position:absolute;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:5px;border-radius:10px;border:1px solid color-mix(in srgb,var(--tint) 35%,transparent);border-left:4px solid var(--tint);color:var(--tint);background:color-mix(in srgb,var(--tint) 13%,var(--panel));padding:8px 11px;text-align:left;overflow:hidden}
+.dayTrack .eventTile:is(:hover,[aria-pressed=true]){border-color:var(--tint);background:color-mix(in srgb,var(--tint) 22%,var(--panel))}
+.eventTile>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eventTile strong{font-size:14px}
+.eventTile small{color:var(--text);font-size:12px}
+.eventPane{display:grid;gap:12px;max-height:calc(var(--day-height) + 70px);padding:16px;border:1px solid var(--edge);border-radius:14px;background:var(--field);overflow-wrap:anywhere}
+.eventExtras{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.eventPane>*{min-width:0}
+.eventPane p{margin:0;font-size:13px}
+.eventPane :is(input,textarea,select){width:100%;background:var(--panel);padding:7px 9px;min-height:36px}
+.eventPane textarea{font:12px/1.5 monospace}
+.eventPane small:empty{display:none}
+.timeFields,.idLine{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:8px}
+.idLine{grid-template-columns:repeat(2,minmax(0,1fr));margin:10px 0}
+.idLine label:only-child{grid-column:1/-1}
+.blockColors{display:flex;gap:8px}
+.blockColors button{background:var(--tint);border:3px solid var(--field);padding:0;width:23px;min-height:23px}
+.blockColors [aria-pressed=true]{outline:1px solid var(--tint)}
+.priority summary{font-size:14px;padding:11px 0}
+.priority[open]{padding-bottom:10px}
+.priority input[type=range]{padding:0;min-height:20px}
+.otherBlocks:not(:empty){margin:16px 0}
+.otherBlocks button{margin:0 8px 8px 0;overflow-wrap:anywhere}
+#editor .saveBar{z-index:3}
+@media(max-width:760px){
+  .scheduleGrid{grid-template-columns:minmax(0,1fr)}
+  .eventExtras{grid-template-columns:minmax(0,1fr)}
+  .eventPane{max-height:none;overscroll-behavior:auto;padding:12px}
+  .dayScroll{overscroll-behavior:auto}
+  .timeFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .timeFields label:first-child{grid-column:1/-1}
+  .weekDays{gap:1px}
+  .weekDays button{font-size:12px}
+  .scheduler .eventPane .row button{flex:0 1 auto}
+}
 .healthView>h2{margin:24px 0 8px;font-size:23px}
 .healthView>.muted{margin:0 0 18px}
 .healthView .panel label,.healthView .panel h3{margin:18px 0 10px}

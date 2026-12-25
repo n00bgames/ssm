@@ -21,6 +21,7 @@ GROUPS = {
     "businesses": ("business", "role"),
     "schedules": ("activity", "day", "start", "end"),
 }
+PRIORITY_IDS = ("activityTagId", "skillId", "interestId", "needId", "resourceId")
 
 
 def initialize(db):
@@ -31,6 +32,11 @@ def initialize(db):
             profile TEXT NOT NULL, portrait BLOB,
             updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE INDEX IF NOT EXISTS seedlings_owner ON seedlings(owner);
+        CREATE TABLE IF NOT EXISTS schedule_names(
+            kind TEXT NOT NULL, game_id INTEGER NOT NULL, name TEXT NOT NULL,
+            updated_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+            updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(kind,game_id));
         CREATE TABLE IF NOT EXISTS avatars(
             owner INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
             picture BLOB NOT NULL);
@@ -82,6 +88,48 @@ def field(value, limit, required=False):
     return text
 
 
+def validate_priorities(priorities):
+    if not isinstance(priorities, list) or not 1 <= len(priorities) <= 200:
+        raise ValueError("A schedule block needs 1 to 200 priorities.")
+    for item in priorities:
+        if not isinstance(item, dict) or set(item) != {*PRIORITY_IDS, "threshold"}:
+            raise ValueError("Each priority needs five IDs and a threshold.")
+        if any(type(item[k]) is not int or abs(item[k]) >= 2**53 for k in PRIORITY_IDS):
+            raise ValueError("Scheduler IDs must be safe integers.")
+        value = item["threshold"]
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError("Each threshold must be a finite number.")
+    return priorities
+
+
+def update_schedule_names(db, uid, schedules, changes):
+    # Only explicit edits for IDs in this profile can change the shared names.
+    # Zero always means Anything. A profile import carries no dictionary edits.
+    allowed = {(kind, p[kind]) for block in schedules for p in block.get("priorities", [])
+               for kind in PRIORITY_IDS if p[kind]}
+    if not isinstance(changes, list) or len(changes) > len(allowed):
+        raise ValueError("Invalid scheduler names.")
+    for change in changes:
+        if not isinstance(change, dict):
+            raise ValueError("Invalid scheduler name.")
+        key = (change["kind"], change["id"])
+        if type(key[1]) is not int or key not in allowed:
+            raise ValueError("Choose an ID in the schedule block.")
+        allowed.remove(key)
+        name = field(change["name"], 100)
+        current = db.execute("SELECT name FROM schedule_names WHERE kind=? AND game_id=?", key).fetchone()
+        if (current[0] if current else "") == name:
+            continue
+        if (current[0] if current else "") != change["previous"]:
+            raise auth.AuthError("A shared scheduler name changed. Refresh before renaming it.", 409)
+        if name:
+            db.execute("""INSERT INTO schedule_names(kind,game_id,name,updated_by) VALUES(?,?,?,?)
+                ON CONFLICT(kind,game_id) DO UPDATE SET name=excluded.name,
+                updated_by=excluded.updated_by,updated=CURRENT_TIMESTAMP""", (*key, name, uid))
+        else:
+            db.execute("DELETE FROM schedule_names WHERE kind=? AND game_id=?", key)
+
+
 def validate(profile):
     if not isinstance(profile, dict) or set(profile) - {"name", "age", "stage", "society", "notes", *GROUPS}:
         raise ValueError("Unrecognized Seedling fields. Use an exported SSM profile.")
@@ -98,10 +146,23 @@ def validate(profile):
             raise ValueError(f"Use a list of up to 200 entries for {group}.")
         clean[group] = []
         for entry in entries:
-            if not isinstance(entry, dict) or set(entry) - set(keys):
+            allowed = set(keys)
+            if group == "schedules":
+                allowed.update(("priorities", "location", "color", "invitees"))
+            if not isinstance(entry, dict) or set(entry) - allowed:
                 raise ValueError(f"Invalid {group} entry.")
-            clean[group].append({key: field(entry.get(key, ""), 256, i == 0)
-                                 for i, key in enumerate(keys)})
+            record = {key: field(entry.get(key, ""), 256, i == 0) for i, key in enumerate(keys)}
+            if "priorities" in entry:
+                record["priorities"] = validate_priorities(entry["priorities"])
+            if "location" in entry:
+                record["location"] = field(entry["location"], 256)
+            if "invitees" in entry:
+                record["invitees"] = field(entry["invitees"], 256)
+            if "color" in entry:
+                if entry["color"] not in ("violet", "amber", "green", "blue", "rose"):
+                    raise ValueError("Choose a schedule color.")
+                record["color"] = entry["color"]
+            clean[group].append(record)
     result = json.dumps(clean, ensure_ascii=False, allow_nan=False)
     if len(result.encode()) > MAX_PROFILE:
         raise ValueError("Profile exceeds 128 KiB.")
@@ -123,7 +184,8 @@ def save(db, uid, data):
                 raise auth.AuthError("Seedling not found.", 404)
             previous = {b["business"] for b in json.loads(row[0])["businesses"]}
         owned = {r[0] for r in db.execute("SELECT entity FROM business_links WHERE owner=?", (uid,))}
-        for entry in json.loads(profile)["businesses"]:
+        saved = json.loads(profile)
+        for entry in saved["businesses"]:
             if entry["business"] not in owned | previous:
                 raise ValueError("Choose a business linked to your account.")
         if sid is None:
@@ -134,6 +196,8 @@ def save(db, uid, data):
         else:
             db.execute("UPDATE seedlings SET profile=?,updated=CURRENT_TIMESTAMP WHERE id=? AND owner=?",
                        (profile, sid, uid))
+        if "scheduleNames" in data:
+            update_schedule_names(db, uid, saved["schedules"], data["scheduleNames"])
         if "portrait" in data:
             submit(db, "seedling", sid, uid, picture)
             if picture is None:
@@ -175,7 +239,10 @@ def details(db, user):
                            "restricted": bool(association and association not in names)})
     submissions = [dict(r) for r in db.execute("""SELECT kind,target,picture IS NOT NULL AS pending
                    FROM image_reviews WHERE submitter=?""", (uid,))]
+    names = {f"{kind}:{gid}": name for kind, gid, name in db.execute(
+        "SELECT kind,game_id,name FROM schedule_names")}
     return {"email": email, "avatar": avatar, "seedlings": roster, "submissions": submissions,
+            "scheduleNames": names,
             "societies": societies, "businesses": businesses}
 
 
