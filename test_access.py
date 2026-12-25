@@ -89,6 +89,17 @@ class AccessTests(unittest.TestCase):
         self.request("/demo/api/crafting", self.host, {}, 403)
         self.request("/demo/crafting.js")
         self.request("/crafting.js", self.user)
+        icon = "/api/crafting/icon?id="
+        self.request(icon+"tea.svg", status=401)
+        self.request(icon+"tea.svg", self.user, status=404)
+        self.assertIn(b"<svg", self.request("/demo"+icon+"tea.svg"))
+        folder = self.path.parent / "crafting-icons"
+        folder.mkdir()
+        key = "3"*64+".svg"
+        (folder / key).write_bytes(b"local-only")
+        self.assertEqual(self.request(icon+key, self.user), b"local-only")
+        self.request("/demo"+icon+key, self.host, status=404)
+        self.request(icon+"..%2Fdb.sqlite3", self.user, status=404)
 
     def test_shared_scheduler_dictionary_and_private_blocks(self):
         self.create()

@@ -57,6 +57,17 @@ const craftingPage=(()=>{
     return 'crafting?'+params;
   }
   const count=n=>n.toLocaleString();
+  function illustrate(node,record,size=24){
+    if(!record?.icon)return node;
+    const img=el('img',undefined,'craftIcon');
+    img.width=img.height=size;
+    img.alt='';img.decoding='async';
+    if(size<64)img.loading='lazy';
+    img.onerror=()=>img.remove();
+    img.src=scopedUrl('/api/crafting/icon?id='+encodeURIComponent(record.icon));
+    node.prepend(img);
+    return node;
+  }
   const group=(...children)=>{
     const box=el('div',undefined,'craftGroup');
     box.append(...children);
@@ -75,11 +86,11 @@ const craftingPage=(()=>{
 
   function details(c,tab,key,goal){
     const {items,skills,made,used,machines,unlocks,books}=c;
-    const skillLink=(id,level)=>skills.has(id)?link(skills.get(id).name+(level==null?'':' '+level),href('skills',id,level)):el('span',id||'Unspecified');
-    const itemLink=(id,n)=>link((n!=null?count(n)+' × ':'')+items.get(id).name,href('items',id));
+    const skillLink=(id,level)=>skills.has(id)?illustrate(link(skills.get(id).name+(level==null?'':' '+level),href('skills',id,level)),skills.get(id)):el('span',id||'Unspecified');
+    const itemLink=(id,n)=>illustrate(link((n!=null?count(n)+' × ':'')+items.get(id).name,href('items',id)),items.get(id));
     const path=(id,level)=>id?pieces(skillPath(skills,id,level).map(([s,l])=>skillLink(s,l)),' → '):note('No requirement listed');
     const where=r=>{
-      const names=r.machines.map(m=>link(items.get(m).name,href('machines',m)));
+      const names=r.machines.map(m=>illustrate(link(items.get(m).name,href('machines',m)),items.get(m)));
       for(const tag of r.unresolved)names.push(el('span',tag.replace(/^TAG_MACHINE_/,'').replaceAll('_',' ').toLowerCase()+' (model unknown)','muted'));
       return names.length?pieces(names,' or '):el('span','Not specified','muted');
     };
@@ -155,7 +166,7 @@ const craftingPage=(()=>{
     const header=el('div',undefined,'craftTop');
     header.append(el('small',[record.category,record.subtype].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' / ')),
       el('small','#'+record.id));
-    content.append(header,el('h2',record.name));
+    content.append(header,illustrate(el('h2',record.name),record,72));
     if(record.description)content.append(note(record.description.split('\n\n')[0]));
     const facts=el('div',undefined,'craftFacts');
     const fact=(label,value)=>{if(value!=null)facts.append(el('span',label+' '+value))};
@@ -289,7 +300,7 @@ const craftingPage=(()=>{
       const selected=chosen[0];
       const fragment=document.createDocumentFragment();
       for(const [key,v] of found){
-        const a=link(v.name,href(tab,key));
+        const a=illustrate(link(v.name,href(tab,key)),v,40);
         const label=tab==='skills'?(v.parent?'Requires '+(c.skills.get(v.parent)?.name||v.parent)+' '+(v.level??''):'Starting skill'):
           tab==='machines'?(c.machines.get(key)?.size||0)+' recipes':v.subtype||v.category;
         a.append(el('small',label+' · #'+v.id));

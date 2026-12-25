@@ -170,7 +170,13 @@
 .craftSide .craftCheck{flex-direction:row;align-items:center}
 .craftCheck input{min-height:0;width:17px;height:17px;margin:0}
 .craftList{position:relative;overflow:auto;max-height:clamp(160px,50vh,calc(100dvh - 285px));scrollbar-width:thin}
-.craftList a{display:block;text-decoration:none;color:var(--text);padding:10px 12px;font-weight:600;border-left:3px solid transparent;border-radius:6px;overflow-wrap:anywhere}
+.craftList a{display:flow-root;text-decoration:none;color:var(--text);padding:10px 12px;font-weight:600;border-left:3px solid transparent;border-radius:6px;overflow-wrap:anywhere}
+.craftIcon{object-fit:contain;vertical-align:middle;margin-right:7px;max-width:100%}
+.craftList .craftIcon{float:left;margin:2px 12px 0 0}
+.craftDetail h2:has(img){display:flex;align-items:center;gap:8px}
+.craftDetail h2 .craftIcon{background:var(--raised);padding:6px;border-radius:14px;flex:none}
+.craftDetail a:has(img){display:inline-block;max-width:100%;vertical-align:middle;padding-block:2px}
+.craftDetail a .craftIcon{vertical-align:middle}
 .craftList a:hover{background:var(--raised)}
 .craftList a[aria-current]{background:#ffc21a13;border-color:var(--sun);color:var(--sun)}
 .craftList small,.craftInput small,.craftTimes small,.craftTimes strong{display:block;font-weight:400}
