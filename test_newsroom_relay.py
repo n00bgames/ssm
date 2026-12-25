@@ -6,6 +6,13 @@ import newsroom_relay as relay
 
 
 class RelayTests(unittest.TestCase):
+    @patch("newsroom_relay.subprocess.CREATE_NO_WINDOW", 0x08000000, create=True)
+    @patch("newsroom_relay.subprocess.run")
+    def test_headless_docker_poll(self, run):
+        run.return_value.stdout = b'{"after": {}}'
+        self.assertEqual(relay.local({"action": "cursor"}), {"after": {}})
+        self.assertEqual(run.call_args.kwargs["creationflags"], 0x08000000)
+
     def setUp(self):
         self.channel = "1" * 18
         self.guild = "2" * 18
