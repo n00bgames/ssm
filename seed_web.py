@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlsplit
 import zipfile
 
 from seed_analytics import connect, entities, import_zip, stats, browse, history_columns, chart_transactions
@@ -25,6 +25,7 @@ import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -119,10 +120,27 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 hosts = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
                 if self.headers.get("Host") not in hosts:
                     raise auth.AuthError("Invalid host.")
-                url = urlparse(self.path)
+                url = urlsplit(self.path)
                 path = url.path
                 params = {k: v if k == "category" else v[0]
                           for k, v in parse_qs(url.query, keep_blank_values=True).items()}
+                # Handle the entire demo namespace before reading cookies or opening the live DB.
+                if path == "/demo" or path.startswith("/demo/"):
+                    if post:
+                        raise auth.AuthError("The example world is read-only.")
+                    if path == "/demo":
+                        return self.send(b"", "text/plain", 302, {"Location": "/demo/"})
+                    route = path.removeprefix("/demo")
+                    if route == "/":
+                        return self.send((ROOT / "dashboard.html").read_bytes(), "text/html; charset=utf-8")
+                    if route in DASHBOARD_ASSETS:
+                        return self.asset(route)
+                    if route not in ("/api/session", "/api/profiles", "/api/entities",
+                            "/api/entity-profile", "/api/analytics", "/api/rows", "/api/export",
+                            "/api/chart-transactions", "/api/healthcare", "/api/picture"):
+                        raise auth.AuthError("Unavailable in the example world.")
+                    with closing(ssm_demo.open_demo()) as demo:
+                        return self.read_api(demo, ssm_demo.USER, route, params, demo_showcase)
                 if not post:
                     if path in BRAND_ASSETS:
                         filename, mime = BRAND_ASSETS[path]
@@ -154,7 +172,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                             db.execute("DELETE FROM sessions WHERE digest=?", (auth.digest(token),))
                         return self.js({"ok": True}, extra=self.cookie(""))
                     user = auth.current(db, token)
-                    if not post and path in ("/", "/demo/"):
+                    if not post and path == "/":
                         page = "dashboard.html" if user else "login.html"
                         return self.send((ROOT / page).read_bytes(), "text/html; charset=utf-8")
                     if not post and path == "/api/session" and not user:
@@ -163,14 +181,6 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         return self.js(showcase.public(db))
                     if not user:
                         raise auth.AuthError("Sign in required.", 401)
-                    if path.startswith("/demo/"):
-                        route = path.removeprefix("/demo")
-                        if post or route not in ("/api/session", "/api/profiles", "/api/entities",
-                                "/api/entity-profile", "/api/analytics", "/api/rows", "/api/export",
-                                "/api/chart-transactions", "/api/healthcare", "/api/picture"):
-                            raise auth.AuthError("The example world is read-only.")
-                        with closing(ssm_demo.open_demo()) as demo:
-                            return self.read_api(demo, ssm_demo.USER, route, params, demo_showcase)
                     if post:
                         return self.write_api(db, user, path, params, token)
                     return self.read_api(db, user, path, params)
@@ -183,10 +193,13 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             except (sqlite3.Error, RuntimeError):
                 self.js({"error": "Unable to process the request."}, 500)
 
+        def asset(self, path):
+            mime = "text/javascript" if path.endswith(".js") else "text/css"
+            return self.send((ROOT / path[1:]).read_bytes(), mime + "; charset=utf-8")
+
         def read_api(self, db, user, path, p, catalog=showcase):
-            if path in ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js"):
-                mime = "text/javascript" if path.endswith(".js") else "text/css"
-                return self.send((ROOT / path[1:]).read_bytes(), mime + "; charset=utf-8")
+            if path in DASHBOARD_ASSETS:
+                return self.asset(path)
             if path == "/api/profiles":
                 details = profiles.details(db, user)
                 if catalog is demo_showcase:

@@ -24,6 +24,10 @@ label{display:block;margin:18px 0 0;color:#d4d2c8;font-size:14px;font-weight:600
 input,button{width:100%;font:inherit;font-size:16px;border:1px solid #76756c;border-radius:10px;padding:12px;color:inherit;background:#20201f;margin-top:7px}
 input{font-weight:400}button{background:#ffc21a;color:#1b1b1a;font-weight:700;border:none;cursor:pointer;border-radius:30px;margin-top:24px}
 button:hover{background:#ffda6a}button:disabled{opacity:.65;cursor:wait}
+.demo{display:flex;align-items:center;justify-content:center;gap:10px;color:#ffc21a;text-decoration:none;
+      border:1px solid #786735;border-radius:30px;font-weight:650;margin-top:12px;padding:10px 14px}
+.demo:hover{border-color:#ffc21a;background:#ffc21a0d}
+.demoHint{text-align:center;font-size:13px;margin-top:8px}
 :focus-visible{outline:3px solid #ffc21a;outline-offset:3px}
 p{color:#c3c1b7;margin:12px 0 0}#error{color:#ff997b}#error:empty{display:none}
 #spotlight{margin-top:20px;padding:22px 28px;overflow-wrap:anywhere}
@@ -46,6 +50,8 @@ dt{color:#c3c1b7}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;c
 <p id="error" role="alert"></p>
 <button id="submit" type="submit">Sign in</button>
 </form>
+<a class="demo" href="/demo/">Explore demo <span aria-hidden="true">→</span></a>
+<p class="demoHint">Read-only sample data · No sign-in required</p>
 </section>
 <section id="spotlight" aria-labelledby="featured" hidden>
 <small id="kind"></small><h2 id="featured"></h2><dl id="metrics"></dl>
@@ -54,7 +60,6 @@ dt{color:#c3c1b7}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;c
 <script>
 const $ = id => document.getElementById(id);
 function openDashboard(){
-  if(location.pathname==='/demo/')return location.reload();
   if(/^#(societies|businesses)\?profile=/.test(location.hash))return location.reload();
   location.replace('/');
 }
