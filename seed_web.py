@@ -162,7 +162,9 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 mime = "text/javascript" if path.endswith(".js") else "text/css"
                 return self.send((ROOT / path[1:]).read_bytes(), mime + "; charset=utf-8")
             if path == "/api/profiles":
-                return self.js(profiles.details(db, user))
+                return self.js({**profiles.details(db, user), "directory": showcase.directory(db)})
+            if path == "/api/entity-profile":
+                return self.js(showcase.profile(db, p["entity"], p["kind"]))
             if path == "/api/picture":
                 return self.send(profiles.read_picture(db, user, p), "image/png")
             if path == "/api/session":

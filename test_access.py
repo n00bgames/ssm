@@ -228,6 +228,83 @@ class AccessTests(unittest.TestCase):
         self.request("/api/seedlings", self.user, data)
         self.assertEqual(self.request("/api/profiles", self.user)["businesses"], [])
 
+    def test_entity_profiles_all_roles_and_exact_showcase_scope(self):
+        self.create()
+        society = "/api/entity-profile?kind=society&entity=Oak"
+        business = society.replace("society", "business")
+        self.request(society, status=401)
+        self.request(business, status=401)
+        self.request(society.replace("Oak", "Absent"), self.user, status=404)
+        self.rule("role:leader", "society", {"reports.post": "allow"}, "Future")
+        self.request(society.replace("Oak", "Future"), self.user, status=404)
+        self.assertEqual(self.request("/api/profiles", self.user)["directory"], [
+            {"entity": "Oak", "kind": kind, "logo": False} for kind in ("business", "society")])
+        settings = "/api/admin/showcase"
+        target = {"entity": "Oak", "kind": "business"}
+        self.request(settings, self.host, target | {"metrics": ["income"]})
+        selected = self.request("/api/showcase")
+        self.assertEqual(selected, target | {"metrics": [{"label": "Total income", "value": 10}]})
+        users = [self.host, self.user]
+        for role in ("guest", "leader", "parliament"):
+            account = {"username": "Test"+role, "password": self.password, "role": role}
+            self.request("/api/admin/accounts", self.host, account)
+            users.append(self.login(account["username"]))
+        for cookie in users:
+            self.assertEqual(self.request(business+"&metrics=balance&metrics=transactions", cookie), selected)
+            self.assertEqual(self.request(society, cookie), {"entity": "Oak", "kind": "society", "metrics": []})
+            if cookie != self.host:
+                self.request("/api/analytics?kind=business&entity=Oak", cookie, status=403)
+        self.request(settings, self.host, target | {"metrics": []})
+        self.assertEqual(self.request(business, users[2]), target | {"metrics": []})
+        self.request(settings, self.host, target | {"kind": "society", "metrics": ["balance"]})
+        self.assertEqual(self.request(society, users[2]), self.request("/api/showcase"))
+        self.assertEqual(self.request(business, users[2])["metrics"], [])
+
+    def test_business_logos_require_review_and_current_rights(self):
+        self.create()
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        url = "/api/picture?type=business&entity=Oak"
+        profile = "/api/entity-profile?kind=business&entity=Oak"
+        owner = "/api/admin/owners"
+        queue = "/api/admin/images"
+        self.request(url, status=401)
+        self.request(url, self.user, png, 403)
+        self.request(url.replace("Oak", "Missing"), self.host, png, 404)
+        self.rule("role:citizen", "society", {"business.logo": "allow"}, status=400)
+        self.request(owner, self.host, {"entity": "Oak", "owner": self.uid})
+        self.request(url, self.user, png)
+        self.request(url, self.user, status=404)
+        rid = self.request(queue, self.host)[0]["id"]
+        decision = {"id": rid, "decision": "approve"}
+        self.request(queue, self.user, decision, 403)
+        self.request(owner, self.host, {"entity": "Oak", "owner": None})
+        self.request(queue, self.host, decision, 403)
+        self.rule("role:citizen", "business", {"business.logo": "allow"})
+        self.request(url, self.user, png)
+        self.request(queue, self.host, decision, 404)
+        self.approve_one("business")
+        approved = self.request(url, self.user)
+        self.assertTrue(approved.startswith(b"\x89PNG"))
+        self.assertNotIn("logo", self.request(profile, self.user))
+        self.request("/api/admin/showcase", self.host, {"entity": "Oak", "kind": "business", "metrics": ["income"]})
+        self.assertTrue(self.request(profile, self.user)["logo"])
+        self.assertNotIn("logo", self.request("/api/showcase"))
+        self.request(url, self.user, png)
+        self.assertEqual(self.request(url, self.user), approved)
+        rid = self.request(queue, self.host)[0]["id"]
+        self.rule("user:"+str(self.uid), "business", {"business.logo": "deny"})
+        self.request(queue, self.host, {"id": rid, "decision": "approve"}, 403)
+        self.request(queue, self.host, {"id": rid, "decision": "reject"})
+        self.assertEqual(self.request(url, self.user), approved)
+        self.request(url, self.user, png, 403)
+        self.request("/api/analytics?kind=business&entity=Oak", self.user, status=403)
+        self.request(url, self.host, png)
+        deletion = self.deletion({"action": "entity", "entity": "Oak", "kind": "business"})
+        self.request("/api/admin/delete", self.host, deletion)
+        self.assertEqual(self.request(queue, self.host), [])
+        self.request(url, self.user, status=404)
+        self.request(profile, self.user, status=404)
+
     def test_showcase_only_exposes_selected_numeric_values(self):
         self.create()
         path = "/api/admin/showcase"

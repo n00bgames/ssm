@@ -1,9 +1,9 @@
-"""Host-selected aggregate values for the anonymous sign-in page."""
+"""Host-selected aggregates for sign-in and signed-in entity profiles."""
 import json
 import math
 import threading
 
-from ssm_auth import scope
+from ssm_auth import AuthError, scope
 
 LABELS = {
     "balance": "Latest balance", "income": "Total income", "expenditure": "Total expenditure",
@@ -42,6 +42,33 @@ def aggregate(db, entity, kind):
 
 
 class Showcase:
+    # A grant for a future upload and a pending logo do not create a profile.
+    DIRECTORY = """SELECT entity,entity_kind AS kind FROM reports
+                   UNION SELECT entity,kind FROM retained_entities
+                   UNION SELECT entity,'society' FROM society_logos
+                   UNION SELECT entity,'business' FROM business_links"""
+
+    def directory(self, db):
+        logos = {r[0] for r in db.execute("SELECT entity FROM business_logos")}
+        return [{"entity": name, "kind": kind, "logo": kind == "business" and name in logos}
+                for name, kind in db.execute(self.DIRECTORY + " ORDER BY kind,entity")]
+
+    def profile(self, db, entity, kind):
+        entity, kind = scope(entity, kind)
+        with db:
+            db.execute("BEGIN")
+            row = db.execute(f"""SELECT s.metrics FROM ({self.DIRECTORY}) AS d
+                LEFT JOIN showcase s ON s.entity=d.entity AND s.kind=d.kind
+                WHERE d.entity=? AND d.kind=?""", (entity, kind)).fetchone()
+            if row is None:
+                raise AuthError("Profile not found.", 404)
+            metrics = self.selected(db, entity, kind, row[0])
+            result = {"entity": entity, "kind": kind, "metrics": metrics}
+            if metrics and kind == "business" and db.execute(
+                    "SELECT 1 FROM business_logos WHERE entity=?", (entity,)).fetchone():
+                result["logo"] = True
+            return result
+
     def __init__(self):
         # Include every source so removing older imports or reusing IDs expires the total.
         self.cache = {}
@@ -82,10 +109,17 @@ class Showcase:
                 db.execute("DELETE FROM showcase WHERE entity=? AND kind=?", target)
         return {"ok": True}
 
+    def selected(self, db, entity, kind, selected):
+        # Neither display accepts caller-supplied metric keys or exposes raw rows.
+        if not selected:
+            return []
+        values = self.values(db, entity, kind)
+        return [{"label": LABELS[k], "value": values[k]} for k in json.loads(selected)
+                if k in LABELS and k in values]
+
     def public(self, db):
         for entity, kind, selected in db.execute("SELECT * FROM showcase ORDER BY random()"):
-            values = self.values(db, entity, kind)
-            metrics = [{"label": LABELS[k], "value": values[k]} for k in json.loads(selected) if k in values]
+            metrics = self.selected(db, entity, kind, selected)
             if metrics:
                 return {"entity": entity, "kind": kind, "metrics": metrics}
         return {}

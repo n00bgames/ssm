@@ -31,6 +31,40 @@ function link(text,page,cls){
   a.href='#'+page;
   return a;
 }
+function profileLink(text,kind){
+  const name=String(text||'').trim();
+  const candidates=profiles.directory.filter(e=>e.kind===kind);
+  let match=candidates.find(e=>e.entity===name);
+  if(!match){
+    const folded=candidates.filter(e=>e.entity.toLowerCase()===name.toLowerCase());
+    if(folded.length===1)match=folded[0];
+  }
+  if(!match)return el('span',text);
+  const section=kind==='society'?'societies':'businesses';
+  return link(text,section+'?'+new URLSearchParams({profile:match.entity}),'entityLink');
+}
+async function showEntityProfile(id,section,kind,entity){
+  const page=$('entityProfile');
+  page.hidden=false;
+  const back=link('← '+labelFor(section),section,'more');
+  page.replaceChildren(back,note('Loading profile…'));
+  try{
+    const data=await api('/api/entity-profile?'+new URLSearchParams({kind,entity}));
+    if(id!==routeId)return;
+    document.title=data.entity+' · '+labelFor(kind)+' · SSM';
+    const header=el('div',undefined,'profileTitle'), text=el('div');
+    text.append(el('small',labelFor(kind)+' profile'),el('h2',data.entity));
+    header.append(photo(data.entity,data.logo&&picture(kind,{entity:data.entity})),text);
+    const body=el('section',undefined,'panel');
+    body.append(header);
+    if(data.metrics.length){
+      body.append(cards(data.metrics.map(m=>[m.label,m.value])));
+    }else body.append(note('The Host hasn’t shared any metrics for this '+kind+' yet.'));
+    page.replaceChildren(back,body);
+  }catch(e){
+    if(id===routeId)page.replaceChildren(back,el('p',e.message,'bad'));
+  }
+}
 function labeled(title,input){
   const label=el('label',title,'grow');
   label.append(input);
@@ -104,7 +138,7 @@ async function imageQueue(route){
   if(!list.length)box.append(note('No images awaiting review.'));
   for(const item of list){
     const card=el('article',undefined,'reviewCard');
-    const title=item.kind==='society'?'Society · '+item.target:
+    const title=['society','business'].includes(item.kind)?labelFor(item.kind)+' · '+item.target:
       item.kind==='avatar'?'User image':'Seedling portrait #'+item.target;
     const img=el('img'), error=el('small','','bad');
     img.alt='Submitted '+title;
@@ -137,7 +171,7 @@ function uploader(type,existing,extra={},manualName){
     await api(picture(type,extra),{method:'POST',body:file});
     await refresh();
   },'primary');
-  const preview=el('div'), box=row(labeled(type==='avatar'?'User image':'Society logo',input));
+  const preview=el('div'), box=row(labeled(type==='avatar'?'User image':labelFor(type)+' logo',input));
   const [paste,status]=pasteControl(input,box);
   box.tabIndex=0;
   box.append(paste,upload,preview,status);
@@ -163,7 +197,8 @@ function uploader(type,existing,extra={},manualName){
 }
 function dashboard(){
   const main=$('dashboard'), counts=el('div',undefined,'counts');
-  const categories=[['societies',profiles.societies],['businesses',profiles.businesses],['seedlings',profiles.seedlings]];
+  const categories=[['societies',profiles.directory.filter(e=>e.kind==='society')],
+    ['businesses',profiles.directory.filter(e=>e.kind==='business')],['seedlings',profiles.seedlings]];
   for(const [key,items] of categories){
     const tile=link('',key,'metric');
     tile.append(el('span',labelFor(key)),el('strong',fmt(items.length)),el('span','↗','arrow'));
@@ -174,11 +209,12 @@ function dashboard(){
   for(const e of state.allEntities){
     const society=e.entity_kind==='society';
     const item=link('',society?'societies':'businesses','entry');
-    const logo=society&&profiles.societies.find(s=>s.name===e.entity)?.logo;
+    const logo=society?profiles.societies.find(s=>s.name===e.entity)?.logo:
+      profiles.directory.find(b=>b.kind==='business'&&b.entity===e.entity)?.logo;
     const desc=el('div');
     desc.append(el('strong',e.entity),el('small',labelFor(e.entity_kind)+' · '+e.reports+
       (e.reports===1?' report':' reports')+' · through τ '+Math.floor(e.last_hour/24)));
-    item.append(photo(e.entity,logo&&picture('society',{entity:e.entity})),desc,el('span','→'));
+    item.append(photo(e.entity,logo&&picture(e.entity_kind,{entity:e.entity})),desc,el('span','→'));
     item.onclick=()=>{preferred=e.entity};
     reports.append(item);
   }
@@ -239,7 +275,11 @@ function businessCard(b,box){
       await refresh();
     })));
     if(!profiles.societies.length)box.append(note(host?'Add a society first.':'Ask the Host to list a society for assignment.'));
-  }else if(b.society)box.append(note('Society · '+b.society));
+  }else if(b.society){
+    const society=note('Society · ');
+    society.append(profileLink(b.society,'society'));
+    box.append(society);
+  }
   const team=profiles.seedlings.filter(s=>s.profile.businesses.some(item=>item.business===b.name));
   if(b.mine)box.append(link('My Seedlings · '+team.length,'seedlings','more'));
 }
@@ -261,7 +301,7 @@ function deleteButton(entity,kind,report){
     }else{
       form.append(note('This removes the '+kind+', its '+info.imports+' imported ZIP(s), all their rows and '+info.rules+' permission rule(s).'));
       if(info.public)form.append(note('Its public login showcase entry will be removed.'));
-    if(info.logo)form.append(note('Its society logo and any pending replacement will be deleted.'));
+      if(info.logo)form.append(note('Its '+kind+' logo and any pending replacement will be deleted.'));
       if(info.links)form.append(note(kind==='society'?info.links+' linked business(es) will remain without a society.':
         'The ownership and society links will be cleared.'));
       form.append(note('Accounts and private Seedling records, including historical names, are preserved.'));
@@ -315,7 +355,9 @@ function directory(kind){
   for(const item of items){
     option($('importNames'),item.name,item.name);
     const box=el('section',undefined,'panel'), heading=el('div',undefined,'entry');
-    heading.append(photo(item.name,item.logo&&picture('society',{entity:item.name})),el('strong',item.name));
+    const entry=profiles.directory.find(e=>e.kind===kind&&e.entity===item.name);
+    const logo=society?item.logo:entry?.logo;
+    heading.append(photo(item.name,logo&&picture(kind,{entity:item.name})),profileLink(item.name,kind));
     if(item.mine)heading.append(el('small','Yours','good'));
     const index=state.entities.findIndex(e=>e.entity===item.name);
     if(index>=0)heading.append(button('Reports',()=>{
@@ -325,13 +367,27 @@ function directory(kind){
       return load();
     }));
     box.append(heading);
-    if(!society)businessCard(item,box);
+    if(!society){
+      businessCard(item,box);
+      if(item.editLogo&&entry)box.append(uploader('business',logo,{entity:item.name}),
+        el('small',photoHint+'. The Host reviews new logos before they appear.'));
+    }
     else if(item.edit)box.append(uploader('society',item.logo,{entity:item.name}),el('small',photoHint));
     if(host)box.append(deleteButton(item.name,kind));
     grid.append(box);
   }
-  if(items.length)top.append(grid);
-  else if(!host)top.append(note('No '+current+' are linked to your account. Contact the Host for access.'));
+  // Additional profile names never enter the ownership, import or report selectors.
+  const known=new Set(items.map(item=>item.name));
+  for(const entry of profiles.directory){
+    if(entry.kind!==kind||known.has(entry.entity))continue;
+    const box=el('section',undefined,'panel'), heading=el('div',undefined,'entry');
+    heading.append(photo(entry.entity,entry.logo&&picture(kind,{entity:entry.entity})),
+      profileLink(entry.entity,kind),el('small','Profile'));
+    box.append(heading);
+    grid.append(box);
+  }
+  if(grid.children.length)top.append(grid);
+  else if(!host)top.append(note('No '+current+' are available yet.'));
 }
 function reportPage(kind,prefer){
   state.entities=state.allEntities.filter(e=>e.entity_kind===kind);
@@ -383,7 +439,7 @@ async function showcaseSettings(id){
       target.selected=metrics;
       heading();
       for(const input of grid.querySelectorAll('input'))input.checked=metrics.includes(input.value);
-      status.textContent=metrics.length?'Saved to sign-in page.':'Removed from sign-in page.';
+      status.textContent=metrics.length?'Saved to sign-in page and profile.':'Metrics removed from sign-in page and profile.';
     }
     entry.append(title,grid,row(button('Save public metrics',()=>save([...grid.querySelectorAll(':checked')].map(c=>c.value)),'primary'),
       button('Remove from showcase',()=>save([])),status));
@@ -423,7 +479,9 @@ function roster(){
     const team=profiles.seedlings.flatMap(s=>s.profile.businesses.filter(t=>t.business===b.name)
       .map(t=>[s.profile.name,t.role].filter(Boolean).join(' · ')));
     const item=el('div',undefined,'entry');
-    item.append(el('strong',b.name),el('small',b.society||''),
+    const society=el('small');
+    if(b.society)society.append(profileLink(b.society,'society'));
+    item.append(profileLink(b.name,'business'),society,
       el('span',team.join(', ')||'No Seedlings assigned'),
       button('Assign Seedling',()=>chooseSeedling(b.name)));
     businessList.append(item);
@@ -433,7 +491,9 @@ function roster(){
   page.append(panel('My businesses',businessList));
   for(const s of profiles.seedlings){
     const p=s.profile, card=el('section',undefined,'panel'), intro=el('div');
-    intro.append(el('strong',p.name),el('small',[p.age!=null?'Age '+p.age:'',p.stage,p.society].filter(Boolean).join(' · ')));
+    const bio=el('small',[p.age!=null?'Age '+p.age:'',p.stage].filter(Boolean).join(' · '));
+    if(p.society)bio.append(bio.textContent?' · ':'',profileLink(p.society,'society'));
+    intro.append(el('strong',p.name),bio);
     card.append(row(seedPhoto(s),intro));
     const review=imageStatus('seedling',s.id);
     if(review)card.append(review);
@@ -450,7 +510,15 @@ function roster(){
           details.append(scheduleWeekView(p.schedules,profiles.scheduleNames,
             selected=>editSeedling(s,null,true,selected)));
         };
-      }else for(const item of p[key])details.append(note(fields.map(f=>item[f]).filter(Boolean).join(' · ')));
+      }else for(const item of p[key]){
+        const line=note('');
+        for(const field of fields){
+          if(!item[field])continue;
+          if(line.textContent)line.append(' · ');
+          line.append(field==='business'||field==='employer'?profileLink(item[field],'business'):item[field]);
+        }
+        details.append(line);
+      }
       card.append(details);
     }
     if(p.notes)card.append(el('p',p.notes,'message'));
@@ -496,6 +564,7 @@ function groupEditor(key,fields,entries,profile){
         for(const item of available)option(control,item,item);
         if(entry.business&&!available.includes(entry.business))option(control,entry.business,entry.business+' (past)');
       }else control.maxLength=256;
+      if(name==='employer')control.setAttribute('list','seedlingEmployers');
       control.value=entry[name]||'';
       control.required=index===0;
       line.append(labeled(labelFor(name),control));
@@ -549,11 +618,19 @@ function editSeedling(s,business,scheduleOnly=false,selectedEvent){
   form.append(title,row(preview,labeled('Portrait',file),paste,remove,pasteStatus),
     el('small',photoHint+'. The Host must approve new portraits.'));
   const basic=el('div',undefined,'options');
+  const societies=el('datalist'), employers=el('datalist');
+  societies.id='seedlingSocieties';
+  employers.id='seedlingEmployers';
+  for(const entry of profiles.directory){
+    option(entry.kind==='society'?societies:employers,entry.entity,entry.entity);
+  }
+  basic.append(societies,employers);
   for(const [key,label,limit] of [['name','Name',100],['age','Age'],['stage','Stage of life',80],['society','Society',256],['notes','Notes',4000]]){
     const control=fields[key]=el(key==='notes'?'textarea':'input');
     if(key==='age'){control.type='number';control.step='any';control.min=0}
     else control.maxLength=limit;
     if(key==='name')control.required=true;
+    if(key==='society')control.setAttribute('list',societies.id);
     control.value=p[key]??'';
     basic.append(labeled(label,control));
   }
@@ -601,8 +678,10 @@ function editSeedling(s,business,scheduleOnly=false,selectedEvent){
 
 async function refresh(name,kind){
   const id=++routeId;
-  const active=sections.find(a=>a.hash===location.hash)||sections[0];
-  const next=active.hash.slice(1), changed=next!==current;
+  const [hash,query]=location.hash.split('?');
+  const active=sections.find(a=>a.hash===hash)||sections[0];
+  const target=new URLSearchParams(query).get('profile');
+  const next=active.hash.slice(1), changed=next!==current||target!==null||!$('entityProfile').hidden;
   current=next;
   $('problem').textContent='';
   ++state.request;
@@ -623,8 +702,12 @@ async function refresh(name,kind){
   }
   const directoryKind={businesses:'business',societies:'society'}[current];
   document.title=active.textContent+' · SSM';
-  for(const key of ['dashboard','directory','settings','user','seedlings']){
+  for(const key of ['dashboard','directory','settings','user','seedlings','entityProfile']){
     $(key).hidden=key!==current;
+  }
+  if(directoryKind&&target!==null){
+    preferred=undefined;
+    return showEntityProfile(id,current,directoryKind,target);
   }
   const result=await Promise.all([api('/api/profiles'),api('/api/entities'),
     host&&current==='businesses'?api('/api/admin/owners'):null]);
