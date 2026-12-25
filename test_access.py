@@ -74,6 +74,51 @@ class AccessTests(unittest.TestCase):
         self.assertTrue(self.request(f"/api/admin/image?id={rid}", self.host).startswith(b"\x89PNG"))
         self.request("/api/admin/images", self.host, {"id": rid, "decision": "approve"})
 
+    def test_shared_scheduler_dictionary_and_private_blocks(self):
+        self.create()
+        p = dict(activityTagId=21, skillId=21, needId=0, interestId=0, resourceId=9, threshold=-1)
+        block = dict(activity="Training", day="Monday", start="01:00", end="04:00",
+                     location="Private workshop", color="violet",
+                     priorities=[p, p | {"resourceId": 29, "threshold": 0.20000000298023225}, p])
+        profile = {"name": "Bud", "schedules": [block]}
+        changes = [{"kind": k, "id": p[k], "name": v, "previous": ""} for k, v in
+                   [("activityTagId", "Study"), ("skillId", "Botany"), ("resourceId", "Leaf")]]
+        url = "/api/seedlings"
+        self.request("/scheduler.js", status=401)
+        self.request(url, body={"profile": profile, "scheduleNames": changes}, status=401)
+        sid = self.request(url, self.user, {"profile": profile, "scheduleNames": changes})["id"]
+        saved = self.request("/api/profiles", self.user)
+        self.assertEqual(saved["seedlings"][0]["profile"]["schedules"], [block])
+        other = self.request("/api/profiles", self.host)
+        self.assertEqual(other["seedlings"], [])
+        self.assertEqual(other["scheduleNames"], {"activityTagId:21": "Study", "skillId:21": "Botany",
+                                                  "resourceId:9": "Leaf"})
+        edit = changes[2] | {"previous": "Leaf", "name": "Leaves"}
+        self.request(url, self.host, {"profile": profile, "scheduleNames": [edit]})
+        self.request(url, self.user, {"id": sid, "profile": {"name": "Stale", "schedules": [block]},
+                                     "scheduleNames": [edit | {"name": "Plant"}]}, 409)
+        saved = self.request("/api/profiles", self.user)
+        self.assertEqual(saved["seedlings"][0]["profile"]["name"], "Bud")
+        self.assertEqual(saved["scheduleNames"]["resourceId:9"], "Leaves")
+        self.request(url, self.user, {"id": sid, "profile": profile,
+                                     "scheduleNames": [edit | {"name": "", "previous": "Leaves"}]})
+        self.assertNotIn("resourceId:9", self.request("/api/profiles", self.host)["scheduleNames"])
+
+    def test_reject_invalid_scheduler_data(self):
+        self.create()
+        p = dict(activityTagId=15, skillId=0, needId=0, interestId=0, resourceId=9, threshold=-1)
+        block = dict(activity="Test", priorities=[p])
+        def save(candidate, changes):
+            self.request("/api/seedlings", self.user, {"profile": {"name": "Bud", "schedules": [candidate]},
+                                                       "scheduleNames": changes}, 400)
+        for invalid in ([], [p]*201, [None], [{}], [p | {"skillId": True}], [p | {"needId": 2**53}],
+                        [p | {"threshold": "bad"}], [p | {"extra": "unknown"}]):
+            save(block | {"priorities": invalid}, [])
+        for kind, gid in [("needId", 0), ("resourceId", 15), ("unknown", 9)]:
+            save(block, [{"kind": kind, "id": gid, "name": "Invalid", "previous": ""}])
+        self.assertEqual(self.request("/api/profiles", self.user)["seedlings"], [])
+        self.assertEqual(self.request("/api/profiles", self.user)["scheduleNames"], {})
+
     def test_private_seedlings_and_pictures(self):
         self.create()
         png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="

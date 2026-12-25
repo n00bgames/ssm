@@ -158,7 +158,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 self.js({"error": "Unable to process the request."}, 500)
 
         def read_api(self, db, user, path, p):
-            if path in ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js"):
+            if path in ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js"):
                 mime = "text/javascript" if path.endswith(".js") else "text/css"
                 return self.send((ROOT / path[1:]).read_bytes(), mime + "; charset=utf-8")
             if path == "/api/profiles":
