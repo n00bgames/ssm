@@ -15,8 +15,9 @@ class ScanTests(unittest.TestCase):
         draw.rectangle((536, 25, 543, 39), fill="black")
         draw.text((500, 90), "Lvl 22", fill="red")
         with patch("ssm_scan.words", side_effect=[[(8, 42, 80, 32, "+ Brewing")],
-                                                  [(8, 42, 18, 32, "8")]]):
-            self.assertEqual(ssm_scan.skills(image), [{"skill": "Brewing", "level": 8}])
+                                                  [(8, 42, 18, 32, "8")],
+                                                  [(8, 42, 58, 32, "0%")]]):
+            self.assertEqual(ssm_scan.skills(image), [{"skill": "Brewing", "level": 8, "progress": 0}])
 
     def test_weekday_and_clipped_event(self):
         image = Image.new("RGB", (450, 240), "#222222")

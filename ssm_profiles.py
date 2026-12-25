@@ -222,7 +222,7 @@ def validate(profile):
         for entry in entries:
             allowed = set(keys)
             if group == "skills":
-                allowed.add("skillKey")
+                allowed.update(("skillKey", "progress"))
             if group == "schedules":
                 allowed.update(("priorities", "location", "color", "invitees"))
             if not isinstance(entry, dict) or set(entry) - allowed:
@@ -232,6 +232,11 @@ def validate(profile):
                 record["skillKey"] = field(entry["skillKey"], 256, True)
                 if not (record["level"].isascii() and record["level"].isdigit()):
                     raise ValueError("Choose a whole level for each catalog skill.")
+            if "progress" in entry:
+                percent = entry["progress"]
+                if type(percent) is not int or not 0 <= percent <= 100:
+                    raise ValueError("Skill progress must be a whole percentage from 0 to 100.")
+                record["progress"] = percent
             if "priorities" in entry:
                 record["priorities"] = validate_priorities(entry["priorities"])
             if "location" in entry:

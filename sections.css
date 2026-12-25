@@ -281,10 +281,51 @@ body:has(dialog[open]){overflow:hidden}
 .group .grow{flex-basis:120px}
 .group button{min-height:34px;padding:6px 12px}
 .group .row.skillRow{align-items:end;justify-content:start;gap:8px}
-.skillRow>span:empty,.skillRow [hidden]{display:none}
-.skillRow .craftIcon{margin:0 0 4px}
+.skillSection{container-type:inline-size}
+.skillTools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0}
+.skillTools h3{margin-right:auto}
+.skillTools button,.group .skillTools button{min-height:32px;font-size:13px;padding:4px 10px}
+.skillTree{display:grid;gap:6px;margin:12px 0 16px;font-variant-numeric:tabular-nums}
+.skillRoot{border-radius:12px;padding:5px;background:var(--raised);min-width:0}
+.skillLine{display:flex;align-items:center;gap:8px;min-height:44px;padding:5px 8px;border-radius:8px}
+.skillLine:has([aria-expanded=true]),.skillLine:hover{background:#ffffff0c}
+.skillLine .branchToggle,.group .branchToggle{border:0;font-size:20px;background:transparent;padding:0;min-height:30px;width:28px;flex:none;color:var(--muted)}
+.skillLine .branchToggle:hover,.skillLine .branchToggle[aria-expanded=true]{color:var(--sun)}
+.skillDesc{flex:1;min-width:0;overflow-wrap:anywhere}
+.skillName{font-weight:600;color:var(--text);text-decoration:none}
+.skillLine:has(.branchToggle) span.skillName{cursor:pointer}
+a.skillName:hover{color:var(--sun);text-decoration:underline}
+.skillChildren{padding-left:24px}
+.skillChild .skillName{font-weight:400;font-size:14px}
+.skillRequirement{display:block;font-size:12px;margin-top:2px}
+.skillLocked .skillName{color:var(--muted)}
+.skillLocked .skillRequirement{color:var(--loss);position:relative;padding-left:15px}
+.skillLocked .skillRequirement::before,.skillLocked .skillRequirement::after{content:'';position:absolute;border:1.5px solid currentColor}
+.skillLocked .skillRequirement::before{top:7px;left:1px;width:8px;height:6px;border-radius:2px}
+.skillLocked .skillRequirement::after{top:3px;left:3px;width:4px;height:4px;border-radius:4px 4px 0 0;border-bottom:0}
+.skillBadge{font-size:13px;background:var(--text);color:var(--bg);font-weight:600;padding:2px 7px;border-radius:6px}
+.skillPct{width:4ch;font-size:13px;text-align:right}
+.skillLine select,.skillPercent input{min-height:34px;padding:4px 6px;border-radius:7px}
+.skillLine select{width:84px}
+.skillPercent{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:13px}
+.skillPercent input{width:68px;text-align:right}
+.skillPercent input:disabled{opacity:.5}
+.extraSkills{border:0;margin-left:8px}
+.extraSkills summary{font-size:13px;padding:8px 0;color:var(--muted)}
+@container (max-width:500px){
+  .skillLine{gap:5px;padding-inline:4px}
+  .skillChildren{padding-left:12px;border-left:1px solid var(--edge);margin-left:6px}
+  .skillLine img{display:none}
+  .skillLine select{width:72px}
+  .skillPercent input{width:52px;appearance:textfield}
+  .skillPercent input::-webkit-inner-spin-button{appearance:none}
+}
+@container (max-width:380px){
+  .group .skillLine{flex-wrap:wrap;justify-content:flex-end}
+  .group .skillDesc{flex-basis:calc(100% - 34px)}
+}
 .skillRow .grow{min-width:0;flex:2 1 150px}
-.skillRow .grow:nth-last-child(-n+3){flex:1 1 106px}
+.skillRow .grow:nth-last-child(-n+3){flex:1 1 90px}
 .saveBar{position:sticky;bottom:-24px;background:var(--panel);align-items:center;padding:14px 0;border-top:1px solid var(--edge)}
 .saveBar .bad{flex:1 1 180px}
 .scanDialog .row{margin-top:12px}

@@ -13,7 +13,16 @@ function mergeScans(kind,items){
     if(row[field]!=null&&row[field]!==item[field]){
       row.conflict=true;
       row[field]=null;
-    }else row[field]=item[field];
+      delete row.progress;
+    }else{
+      row[field]=item[field];
+      if(item.progress!=null&&!row.progressConflict){
+        if(row.progress!=null&&row.progress!==item.progress){
+          row.progressConflict=true;
+          delete row.progress;
+        }else row.progress=item.progress;
+      }
+    }
   }
   return [...seen.values()];
 }
@@ -39,7 +48,7 @@ function scanDialog(kind,existing,apply,catalog){
   submit.hidden=true;
   const [paste,pasteHint]=pasteControl(input,dialog);
   dialog.append(title,note(skills?
-    'Expand each category and crop to the skill list. Include the white level badges. Locked skills and progress percentages are skipped.':
+    'Expand categories and include white level badges and progress percentages. Locked skills are skipped.':
     'Crop to the daily schedule with the hour labels and block edges visible. Include the weekday when possible. Review times and shortened names. Locations, repeats and priorities can be added afterward.'),
     el('small','Choose multiple screenshots together or paste one at a time. SSM reads them on this server and discards the images. Up to 8 MiB per file.'),
     row(labeled('Screenshots',input),paste),pasteHint,status,results);
@@ -71,6 +80,11 @@ function scanDialog(kind,existing,apply,catalog){
         }catch(e){errors.push(file.name+' · '+e.message)}
       }
       const rows=mergeScans(kind,detected);
+      if(skills&&catalog){
+        const order=new Map(catalog.tree.ordered.map(({key},i)=>[key,i]));
+        const rank=item=>order.get(catalog.names.get(skillName(item.skill)))??Infinity;
+        rows.sort((a,b)=>rank(a)-rank(b));
+      }
       checks.length=0;results.replaceChildren();
       for(const item of rows){
         const check=el('input'), line=el('div',undefined,'scanRow'), hint=el('small');
@@ -78,7 +92,7 @@ function scanDialog(kind,existing,apply,catalog){
         check.setAttribute('aria-label','Include '+(item.skill||item.activity));
         line.append(check);
         const read=skills?reviewSkill(item,line,check,hint):reviewEvent(item,line,check,hint);
-        if(item.conflict)hint.textContent+=' Conflicting screenshots. Verify this row.';
+        if(item.conflict||item.progressConflict)hint.textContent+=' Conflicting screenshots. Verify this row.';
         checks.push({check,read});
         line.append(hint);results.append(line);
       }
@@ -93,8 +107,9 @@ function scanDialog(kind,existing,apply,catalog){
     let current;
     if(catalog){
       option(picker,'','Choose a skill');
-      for(const [key,s] of [...catalog.skills].sort((a,b)=>a[1].name.localeCompare(b[1].name))){
-        option(picker,key,catalog.names.get(skillName(s.name))?s.name:s.name+' · '+key);
+      for(const {key,depth} of catalog.tree.ordered){
+        const s=catalog.skills.get(key);
+        option(picker,key,'\u2003'.repeat(depth)+(catalog.names.get(skillName(s.name))?s.name:s.name+' · '+key));
       }
       picker.value=catalog.names.get(skillName(item.skill))||'';
       current=existing.find(e=>picker.value&&profileSkill(catalog,e)?.key===picker.value);
@@ -105,18 +120,26 @@ function scanDialog(kind,existing,apply,catalog){
     level.type='number';level.min='0';level.step='1';
     level.value=item.level??'';
     const maximum=()=>catalog?.skills.get(picker.value)?.max;
-    if(!picker.value||item.level==null||item.level>maximum()||current&&Number(current.level)>=item.level)check.checked=false;
-    hint.textContent='Read “'+item.skill+'”'+(current?' · current level '+(current.level||'unknown'):'')+
+    const progress=progressInput(item.progress);
+    const same=current&&current.level!==''&&Number(current.level)===item.level;
+    if(!picker.value||item.level==null||item.level>maximum()||item.progressConflict||
+      current&&Number(current.level)>item.level||same&&(item.progress==null||item.progress<=(current.progress??-1)))check.checked=false;
+    if(same&&item.progress==null&&!item.progressConflict)progress.value=current.progress??'';
+    hint.textContent='Read “'+item.skill+'”'+(current?' · current level '+(current.level||'unknown')+
+      (current.progress!=null?' · '+current.progress+'%':''):'')+
       (!check.checked?' · skipped unless selected':'');
-    line.append(labeled('Skill',picker),labeled('Level',level));
+    line.append(labeled('Skill',picker),labeled('Level',level),labeled('Progress %',progress));
     return ()=>{
       if(!picker.value.trim()||!level.value||!level.validity.valid||level.valueAsNumber>maximum()){
         line.scrollIntoView({block:'center'});
         throw Error('Check the skill and level for '+item.skill+'.');
       }
       const value=String(level.valueAsNumber);
-      return catalog?{skill:catalog.skills.get(picker.value).name,skillKey:picker.value,level:value}:
+      if(!progress.reportValidity())throw Error('Check progress for '+item.skill+'.');
+      const record=catalog?{skill:catalog.skills.get(picker.value).name,skillKey:picker.value,level:value}:
         {skill:picker.value.trim(),level:value};
+      if(progress.value!=='')record.progress=progress.valueAsNumber;
+      return record;
     };
   }
   function reviewEvent(item,line,check,hint){

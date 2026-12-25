@@ -78,6 +78,7 @@ def skills(image):
     pitch = 84
     labels = Image.new("L", (1024, pitch*len(rows)), 255)
     levels = Image.new("L", (110, pitch*len(rows)), 255)
+    progress = Image.new("L", (155, pitch*len(rows)), 255)
     for i, (x, y, right, end) in enumerate(rows):
         h = end-y
         left = max(0, x-int(h*24))
@@ -89,17 +90,26 @@ def skills(image):
         number = gray.crop((min(x+round(1.30*h), right-margin), y+margin, right-margin, end-margin))
         if number.width and number.height:
             levels.paste(number.resize((min(96, round(number.width*52/number.height)), 52)), (6, pitch*i+16))
+        left, stop = right+round(h*.27), min(image.width, right+round(h*2.2))
+        if stop > left:
+            pct = ImageOps.invert(gray.crop((left, y+1, stop, end-1)))
+            progress.paste(pct.resize((max(1, round(pct.width*56/pct.height)), 56)), (8, pitch*i+14))
     names = [[] for _ in rows]
     values = [[] for _ in rows]
-    for sheet, lines in ((labels, names), (levels, values)):
+    percentages = [[] for _ in rows]
+    for sheet, lines in ((labels, names), (levels, values), (progress, percentages)):
         for x, y, w, h, text in words(sheet, sheet is levels):
             lines[int(y//pitch)].append(text)
     found = []
-    for parts, digits in zip(names, values):
+    for parts, digits, percent in zip(names, values, percentages):
         label = re.sub(r"^[^A-Za-z]+", "", " ".join(parts)).strip()
         value = "".join(digits)
         if label:
-            found.append({"skill": label[:100], "level": int(value) if re.fullmatch(r"\d{1,2}", value) else None})
+            row = {"skill": label[:100], "level": int(value) if re.fullmatch(r"\d{1,2}", value) else None}
+            match = re.fullmatch(r"(\d{1,2}|100)%", "".join(percent))
+            if match and row["level"] is not None:
+                row["progress"] = int(match[1])
+            found.append(row)
     return found
 
 
