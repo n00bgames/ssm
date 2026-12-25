@@ -134,6 +134,7 @@ a{color:var(--sun);text-underline-offset:3px}
 <main>
 <p id="problem" class="bad" role="alert"></p>
 <section id="dashboard" hidden></section>
+<section id="entityProfile" hidden></section>
 <section id="seedlings" hidden></section>
 <section id="user" hidden></section>
 <section id="settings" hidden>
@@ -208,7 +209,7 @@ a{color:var(--sun);text-underline-offset:3px}
 </section>
 <section class="panel" id="showcasePanel" hidden>
   <h2>Login showcase</h2>
-  <p class="muted">Each visit shows one randomly chosen business or society below the sign-in form. Its name and checked values are public. Totals cover all imported history and update with new reports.</p>
+  <p class="muted">Each visit shows a randomly chosen business or society below the sign-in form. Checked metrics are public and appear on the same entity’s profile for every signed-in role. With no metrics selected, signed-in users see only the name and type. Totals cover all imported history and update with new reports.</p>
   <div id="showcaseChoices"></div>
 </section>
 </section>
@@ -299,11 +300,13 @@ function editRules(){
   $('rights').replaceChildren();
   for(const [key,label] of Object.entries(admin.capabilities)){
     if(key.startsWith('society.') && $('targetKind').value!=='society')continue;
+    if(key.startsWith('business.') && $('targetKind').value!=='business')continue;
     const current=matchingRule(subject,key);
     const inherited=account&&matchingRule('role:'+account.role,key)?.allowed;
     const field=el('label',label), pick=el('select');
     pick.dataset.key=key;
-    option(pick,'inherit',account?'Use role · '+(inherited?'Allowed':'Denied'):'Default · Denied');
+    const base=key==='business.logo'?'Business owners only':'Denied';
+    option(pick,'inherit',account?'Use role · '+(inherited==null?base:inherited?'Allowed':'Denied'):'Default · '+base);
     option(pick,'allow','Allow');
     option(pick,'deny','Deny');
     pick.value=current?(current.allowed?'allow':'deny'):'inherit';

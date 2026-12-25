@@ -1,4 +1,17 @@
 [hidden],.hidden{display:none!important}
+.entityLink{color:var(--sun);font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--sun) 55%,transparent)}
+.entityLink:hover{color:var(--text)}
+#entityProfile{max-width:1020px;margin:auto}
+#entityProfile .more{margin:0 0 22px}
+.profileTitle{display:flex;gap:16px;align-items:center;overflow-wrap:anywhere;margin-bottom:22px}
+.profileTitle h2{margin:4px 0 0;font-size:clamp(22px,4vw,34px)}
+.profileTitle .photo{width:64px;color:var(--sun);background:var(--raised);font-size:24px}
+#entityProfile .cards{grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));margin:0}
+#entityProfile .metric{background:var(--field)}
+#entityProfile .metric strong{font-size:clamp(22px,3vw,32px)}
+#entityProfile .metric small:empty{display:none}
+#directoryTop .entry{flex-wrap:wrap}
+#directoryTop .entry .entityLink{flex:1 1 120px}
 #editor:has(.scheduler){width:min(1060px,96vw)}
 .scheduler{border-top:1px solid var(--edge);padding-block:15px;min-width:0}
 .scheduler h3{margin:0}

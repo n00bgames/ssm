@@ -31,7 +31,7 @@ def preview(db, data):
         logo = db.execute("SELECT picture FROM society_logos WHERE entity=?", (name,)).fetchone()
     else:
         links = [tuple(r) for r in db.execute("SELECT owner,society FROM business_links WHERE entity=?", (name,))]
-        logo = None
+        logo = db.execute("SELECT picture FROM business_logos WHERE entity=?", (name,)).fetchone()
     selected = name
     if action == "report":
         record = next((r for r in imports if r[0] == data["id"]), None)
@@ -83,10 +83,11 @@ def remove(db, data, token):
         else:
             for table in ("access_rules", "showcase", "retained_entities"):
                 db.execute(f"DELETE FROM {table} WHERE entity=? AND kind=?", target)
+            db.execute("DELETE FROM image_reviews WHERE kind=? AND target=?", (kind, name))
             if kind == "society":
-                db.execute("DELETE FROM image_reviews WHERE kind='society' AND target=?", (name,))
                 db.execute("DELETE FROM society_logos WHERE entity=?", (name,))
                 db.execute("UPDATE business_links SET society=NULL WHERE society=?", (name,))
             else:
+                db.execute("DELETE FROM business_logos WHERE entity=?", (name,))
                 db.execute("DELETE FROM business_links WHERE entity=?", (name,))
     return {"ok": True}

@@ -53,6 +53,10 @@ dt{color:#c3c1b7}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;c
 </main>
 <script>
 const $ = id => document.getElementById(id);
+function openDashboard(){
+  if(/^#(societies|businesses)\?profile=/.test(location.hash))return location.reload();
+  location.replace('/');
+}
 async function spotlight(){
   const data=await (await fetch('/api/showcase')).json();
   if(!data.metrics?.length)return;
@@ -70,7 +74,7 @@ async function spotlight(){
 async function init(){
   try {
     const data = await (await fetch('/api/session')).json();
-    if(data.user) return location.replace('/');
+    if(data.user) return openDashboard();
     if(!data.ready){
       $('title').textContent='Host setup required';
       $('status').textContent='The server owner needs to create the host account from the server terminal. Refresh this page when setup is complete.';
@@ -89,7 +93,7 @@ $('login').onsubmit=async event=>{
     const response=await fetch('/api/login',{method:'POST',
       headers:{'Content-Type':'application/json','X-SSM-Request':'1'},
       body:JSON.stringify({identity:$('identity').value,password:$('password').value})});
-    if(response.ok) return location.replace('/');
+    if(response.ok) return openDashboard();
     $('error').textContent=(await response.json()).error;
   }catch{ $('error').textContent='Unable to sign in. Please retry.' }
   finally{ $('password').value='';$('submit').disabled=false }

@@ -10,6 +10,7 @@ import time
 
 ROLES = ("leader", "parliament", "citizen", "guest")
 CAPABILITIES = {"reports.view": "View reports", "reports.post": "Post reports",
+                "business.logo": "Manage business logo",
                 "society.logo": "Manage society logo", "society.link": "List society for business assignment"}
 SESSION_SECONDS = 12 * 3600
 _PASSWORD_SLOTS = threading.BoundedSemaphore(2)
@@ -213,7 +214,8 @@ def save_rules(db, data):
     with db:
         for key, value in settings.items():
             if (key not in CAPABILITIES or value not in ("allow", "deny", "inherit")
-                    or (key.startswith("society.") and kind != "society")):
+                    or (key.startswith("society.") and kind != "society")
+                    or (key.startswith("business.") and kind != "business")):
                 raise ValueError("Invalid permission.")
             params = (subject, kind, entity, key)
             if value == "inherit":
@@ -224,7 +226,9 @@ def save_rules(db, data):
 
 def permissions(db, user):
     role, personal = "role:" + user["role"], "user:" + str(user["id"])
-    result = {}
+    # Owners can submit logos by default. Explicit role and account rules still apply.
+    result = {(name, "business"): {"business.logo"} for name, in db.execute(
+        "SELECT entity FROM business_links WHERE owner=?", (user["id"],))}
     for row in db.execute("""SELECT * FROM access_rules WHERE subject IN (?,?)
                             ORDER BY CASE WHEN subject=? THEN 1 ELSE 0 END""", (role, personal, personal)):
         rights = result.setdefault((row["entity"], row["kind"]), set())

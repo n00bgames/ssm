@@ -1,4 +1,4 @@
-"""Account-owned Seedlings, portraits and permission-scoped society logos."""
+"""Account-owned Seedlings, portraits and reviewed society and business logos."""
 import base64
 import io
 import json
@@ -47,6 +47,8 @@ def initialize(db):
             picture BLOB, submitted TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(kind,target));
         CREATE TABLE IF NOT EXISTS society_logos(
+            entity TEXT PRIMARY KEY, picture BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS business_logos(
             entity TEXT PRIMARY KEY, picture BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS retained_entities(
             entity TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(entity,kind));
@@ -235,6 +237,8 @@ def details(db, user):
         association = link["society"] if link else None
         businesses.append({"name": name, "mine": name in mine,
                            "edit": name in mine or user["role"] == "host",
+                           "editLogo": user["role"] == "host" or
+                           "business.logo" in rights.get((name, "business"), set()),
                            "society": association if association in names else None,
                            "restricted": bool(association and association not in names)})
     submissions = [dict(r) for r in db.execute("""SELECT kind,target,picture IS NOT NULL AS pending
@@ -294,6 +298,16 @@ def society(db, user, name, write=False):
     return key[0]
 
 
+def business_logo(db, user, entity):
+    name, _ = auth.require(db, user, "business.logo", entity, "business")
+    if not db.execute("""SELECT 1 FROM business_links WHERE entity=?
+            UNION ALL SELECT 1 FROM reports WHERE entity=? AND entity_kind='business'
+            UNION ALL SELECT 1 FROM retained_entities WHERE entity=? AND kind='business'
+            LIMIT 1""", (name, name, name)).fetchone():
+        raise auth.AuthError("Business not found.", 404)
+    return name
+
+
 def read_picture(db, user, params):
     kind = params["type"]
     uid = user["id"]
@@ -305,6 +319,9 @@ def read_picture(db, user, params):
     elif kind == "society":
         name = society(db, user, params["entity"])
         row = db.execute("SELECT picture FROM society_logos WHERE entity=?", (name,)).fetchone()
+    elif kind == "business":
+        name, _ = auth.scope(params["entity"], kind)
+        row = db.execute("SELECT picture FROM business_logos WHERE entity=?", (name,)).fetchone()
     else:
         raise ValueError("Unknown picture type.")
     if not row or not row[0]:
@@ -317,6 +334,9 @@ def write_picture(db, user, params, payload):
     if kind == "society":
         key = society(db, user, params["entity"], write=True)
         table, column = "society_logos", "entity"
+    elif kind == "business":
+        key = business_logo(db, user, params["entity"])
+        table, column = "business_logos", "entity"
     elif kind == "avatar":
         key = user["id"]
         table, column = "avatars", "owner"
@@ -327,6 +347,8 @@ def write_picture(db, user, params, payload):
         db.execute("BEGIN IMMEDIATE")
         if kind == "society":
             society(db, user, key, write=True)
+        elif kind == "business":
+            business_logo(db, user, key)
         submit(db, kind, key, user["id"], picture)
         if payload is None:
             db.execute(f"DELETE FROM {table} WHERE {column}=?", (key,))
@@ -375,6 +397,9 @@ def review(db, data, token):
         if record["kind"] == "society":
             society(db, author, key, write=True)
             db.execute("INSERT OR REPLACE INTO society_logos(entity,picture) VALUES(?,?)", (key, picture))
+        elif record["kind"] == "business":
+            business_logo(db, author, key)
+            db.execute("INSERT OR REPLACE INTO business_logos(entity,picture) VALUES(?,?)", (key, picture))
         elif record["kind"] == "avatar":
             db.execute("INSERT OR REPLACE INTO avatars(owner,picture) VALUES(?,?)", (uid, picture))
         elif record["kind"] == "seedling":
