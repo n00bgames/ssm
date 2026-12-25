@@ -20,7 +20,41 @@ function indexCrafting(data){
     const name=skillName(skill.name);
     names.set(name,names.has(name)?null:key);
   }
-  return {items,skills,names,made,used,machines,unlocks,books,version:data.version,count:data.recipes.length};
+  const linked=new Set([...unlocks.keys(),...books.keys()]);
+  for(const r of data.recipes)for(const key of r.trains||[])linked.add(key);
+  const tree=skillTree(skills,linked);
+  return {items,skills,names,tree,made,used,machines,unlocks,books,version:data.version,count:data.recipes.length};
+}
+
+// Keys identify nodes. Numeric IDs only determine display order within a tier.
+function skillTree(skills,linked){
+  const children=new Map(), ordered=[], seen=new Set(), extra=new Set();
+  for(const [key,skill] of skills){
+    const parent=skills.has(skill.parent)?skill.parent:null;
+    if(!children.has(parent))children.set(parent,[]);
+    children.get(parent).push(key);
+  }
+  for(const [parent,keys] of children){
+    // Keep unreferenced leaves accessible in branches with production data.
+    // A whole specialty branch may legitimately have no recipes or books.
+    if(parent&&keys.some(key=>linked.has(key))){
+      for(const key of keys)if(!linked.has(key)&&!children.has(key))extra.add(key);
+    }
+    keys.sort((a,b)=>{
+      const left=skills.get(a),right=skills.get(b);
+      return Number(extra.has(a))-Number(extra.has(b))||(left.level??0)-(right.level??0)||
+        left.id-right.id||left.name.localeCompare(right.name);
+    });
+  }
+  function visit(key,depth){
+    if(seen.has(key))return;
+    seen.add(key);
+    ordered.push({key,depth});
+    for(const child of children.get(key)||[])visit(child,depth+1);
+  }
+  for(const root of children.get(null)||[])visit(root,0);
+  for(const key of skills.keys())if(!seen.has(key))visit(key,0);
+  return {children,ordered,extra};
 }
 
 const skillName=name=>name.trim().replace(/\s+/g,' ').toLowerCase();
@@ -122,10 +156,10 @@ function illustrate(node,record,size=24){
   return node;
 }
 
-function skillAnchor(key,skill,level){
+function skillAnchor(key,skill,level,showLevel=true){
   const params=new URLSearchParams({tab:'skills',key});
   if(level!=null)params.set('level',level);
-  return illustrate(link(skill.name+(level==null?'':' '+level),'crafting?'+params),skill);
+  return illustrate(link(skill.name+(level==null||!showLevel?'':' '+level),'crafting?'+params),skill);
 }
 
 const craftingPage=(()=>{
@@ -278,7 +312,7 @@ const craftingPage=(()=>{
       if(record.bonus!=null)fact('Speed / level',Number((record.bonus*100).toFixed(3))+'%');
       content.append(facts,group(el('h3','Progression path'),path(key,goal)));
       if(!record.parent)content.append(note('No prerequisite listed.'));
-      const next=[...skills].filter(([,s])=>s.parent===key).sort((a,b)=>a[1].level-b[1].level);
+      const next=(c.tree.children.get(key)||[]).map(child=>[child,skills.get(child)]);
       if(next.length){
         const list=group(el('h3','Skills unlocked'));
         for(const [child,s] of next)list.append(line('Level '+(s.level??'—'),skillLink(child)));
@@ -350,7 +384,8 @@ const craftingPage=(()=>{
         el('code','python ssm_crafting.py game_data --docker'));
       return;
     }
-    const all=[...(tab==='skills'?c.skills:c.items)].filter(([,v])=>tab!=='machines'||v.machine)
+    const all=tab==='skills'?c.tree.ordered.map(({key})=>[key,c.skills.get(key)]):
+      [...c.items].filter(([,v])=>tab!=='machines'||v.machine)
       .sort((a,b)=>a[1].name.localeCompare(b[1].name));
     const requested=query.get('key'), filtersNow=filters.get(tab)||{q:'',category:'',only:false};
     const head=el('div',undefined,'craftTop'), nav=el('nav',undefined,'craftTabs');
@@ -403,6 +438,7 @@ const craftingPage=(()=>{
       const fragment=document.createDocumentFragment();
       for(const [key,v] of found){
         const a=illustrate(link(v.name,href(tab,key)),v,40);
+        if(tab==='skills'&&!search.value.trim())a.style.paddingInlineStart=(12+16*(skillPath(c.skills,key).length-1))+'px';
         const label=tab==='skills'?(v.parent?'Requires '+(c.skills.get(v.parent)?.name||v.parent)+' '+(v.level??''):'Starting skill'):
           tab==='machines'?(c.machines.get(key)?.size||0)+' recipes':v.subtype||v.category;
         a.append(el('small',label+' · #'+v.id));

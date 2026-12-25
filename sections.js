@@ -607,14 +607,13 @@ function roster(query){
           details.append(scheduleWeekView(p.schedules,profiles.scheduleNames,demoMode?null:
             selected=>editSeedling(s,null,true,selected)));
         };
+      }else if(key==='skills'){
+        details.ontoggle=()=>{
+          if(!details.open||details.children.length>1)return;
+          details.append(skillSection(p.skills,profileCatalog).box);
+        };
       }else for(const item of p[key]){
         const line=note('');
-        const match=key==='skills'&&profileCatalog&&profileSkill(profileCatalog,item);
-        if(match&&match.level!==null){
-          line.append(skillAnchor(match.key,match.skill,match.level));
-          details.append(line);
-          continue;
-        }
         for(const field of fields){
           if(!item[field])continue;
           if(line.textContent)line.append(' · ');
@@ -657,75 +656,181 @@ function chooseSeedling(business){
     button('Cancel',()=>dialog.close()));
   dialog.showModal();
 }
-function skillEditor(entries,profile,catalog){
-  const box=el('section',undefined,'group'), list=el('div'), rows=new Map();
-  const choices=catalog?[...catalog.skills].sort((a,b)=>a[1].name.localeCompare(b[1].name)):[];
-  function add(entry={}){
-    const match=entry.skill&&catalog&&profileSkill(catalog,entry);
-    const selected=match&&match.level!==null?match.key:'';
-    const line=row(), preview=el('span'), picker=el('select'), levels=el('select');
-    picker.required=true;
-    option(picker,'','Choose a skill');
-    for(const [key,skill] of choices){
-      const unique=catalog.names.get(skillName(skill.name));
-      option(picker,key,unique?skill.name:skill.name+' · '+key);
+function progressInput(value){
+  const n=el('input');
+  n.type='number';n.min=0;n.max=100;n.step=1;
+  n.placeholder='—';n.value=value??'';
+  return n;
+}
+
+// The profile and editor share a single ordered tree. Only recorded levels
+// are saved. A missing parent never invents or removes a child's level.
+function skillSection(entries,catalog,profile){
+  const editing=Boolean(profile);
+  const box=el('section',undefined,editing?'group skillSection':'skillSection');
+  const tree=el('div',undefined,'skillTree'), manual=el('div');
+  const known=new Map(), custom=[], controls=new Map(), folds=[];
+  const keyFor=e=>catalog?profileSkill(catalog,e)?.key:skillName(e.skill);
+  for(const entry of entries){
+    const match=catalog&&profileSkill(catalog,entry);
+    if(match&&match.level!==null&&!known.has(match.key)){
+      known.set(match.key,{...entry,skillKey:match.key,skill:match.skill.name,level:String(match.level)});
+    }else custom.push(entry);
+  }
+
+  function branchToggle(name,body){
+    const toggle=button('+',()=>setOpen(body.hidden),'branchToggle');
+    function setOpen(open){
+      body.hidden=!open;
+      toggle.setAttribute('aria-expanded',String(open));
+      toggle.setAttribute('aria-label',(open?'Collapse ':'Expand ')+name);
+      toggle.textContent=open?'−':'+';
     }
-    option(picker,'custom','Enter manually');
-    picker.value=selected||(!choices.length||entry.skill?'custom':'');
-    const name=el('input'), level=el('input');
-    name.maxLength=level.maxLength=256;
+    setOpen(false);
+    folds.push(setOpen);
+    return {toggle,setOpen};
+  }
+  function buildNode(key,depth){
+    const skill=catalog.skills.get(key), saved=known.get(key);
+    const branch=el('div',undefined,depth?'skillChild':'skillRoot');
+    const line=el('div',undefined,'skillLine'), body=el('div',undefined,'skillChildren');
+    const children=catalog.tree.children.get(key)||[];
+    const fold=children.length?branchToggle(skill.name,body):null;
+    const label=editing?illustrate(el('span',skill.name),skill):skillAnchor(key,skill,saved?.level,false);
+    label.classList.add('skillName');
+    if(fold){
+      line.append(fold.toggle);
+      if(editing)label.onclick=()=>fold.toggle.click();
+    }
+    const desc=el('div',undefined,'skillDesc'), requirement=el('small',undefined,'skillRequirement');
+    desc.append(label,requirement);
+    line.append(desc);
+    const item={requirement,line,fold};
+    controls.set(key,item);
+    if(editing){
+      const level=el('select'), percent=progressInput(saved?.progress);
+      level.setAttribute('aria-label',skill.name+' level');
+      percent.setAttribute('aria-label',skill.name+' progress percent');
+      option(level,'','—');
+      for(let n=0;n<=skill.max;n++)option(level,n,'Lvl '+n);
+      level.value=saved?.level??'';
+      percent.disabled=!level.value;
+      level.onchange=()=>{
+        percent.disabled=!level.value;
+        percent.value=level.value===saved?.level?saved.progress??'':'';
+        requirements();
+      };
+      percent.oninvalid=()=>reveal(key);
+      const pct=el('span',undefined,'skillPercent');
+      pct.append(percent,'%');
+      line.append(level,pct);
+      item.level=level;item.percent=percent;
+    }else{
+      line.append(el('span',saved?'Lvl '+saved.level:'—',saved?'skillBadge':'muted'),
+        el('span',saved?.progress!=null?saved.progress+'%':'','skillPct'));
+    }
+    branch.append(line);
+    let others;
+    for(const child of children){
+      if(catalog.tree.extra.has(child)&&!known.has(child)){
+        if(!others){
+          others=el('details',undefined,'extraSkills');
+          others.append(el('summary','Other catalog skills'),el('small','No linked recipes or training books.'));
+          body.append(others);
+        }
+        others.append(buildNode(child,depth+1));
+      }else body.append(buildNode(child,depth+1));
+    }
+    if(children.length)branch.append(body);
+    return branch;
+  }
+  function reveal(key){
+    const extra=controls.get(key).line.closest('.extraSkills');
+    if(extra)extra.open=true;
+    for(const [parent] of skillPath(catalog.skills,key).slice(0,-1)){
+      controls.get(parent).fold.setOpen(true);
+    }
+  }
+  function requirements(){
+    const level=key=>editing?controls.get(key)?.level.value:known.get(key)?.level;
+    for(const [key,{requirement,line}] of controls){
+      const skill=catalog.skills.get(key), parent=catalog.skills.get(skill.parent);
+      if(!parent||skill.level==null)continue;
+      const value=level(skill.parent), missing=value==null||value==='';
+      const locked=!missing&&Number(value)<skill.level;
+      const needs=missing||locked;
+      requirement.hidden=!needs;
+      if(needs)requirement.textContent=(locked?'Requires ':'Verify ')+parent.name+' '+skill.level;
+      line.classList.toggle('skillLocked',locked);
+    }
+  }
+  function addManual(entry={}){
+    if(!editing){
+      manual.append(note([entry.skill,entry.level,entry.progress!=null?entry.progress+'%':''].filter(Boolean).join(' · ')));
+      return;
+    }
+    const name=el('input'), level=el('input'), progress=progressInput(entry.progress);
+    name.required=true;name.maxLength=level.maxLength=256;
     name.value=entry.skill||'';level.value=entry.level||'';
-    const pickLabel=labeled('Skill',picker), nameLabel=labeled(choices.length?'Custom skill':'Skill',name);
-    const levelLabel=labeled('Level',levels), manualLevel=labeled('Level',level);
-    pickLabel.hidden=!choices.length;
-    function update(){
-      const manual=picker.value==='custom', skill=catalog?.skills.get(picker.value);
-      nameLabel.hidden=manualLevel.hidden=name.disabled=level.disabled=!manual;
-      name.required=manual;
-      levelLabel.hidden=manual;
-      levels.disabled=!skill;
-      levels.required=Boolean(skill);
-      levels.replaceChildren();
-      option(levels,'','Choose level');
-      preview.replaceChildren();
-      if(skill){
-        illustrate(preview,skill,32);
-        for(let i=0;i<=skill.max;i++)option(levels,i,i);
-        if(picker.value===selected)levels.value=String(match.level);
-      }
-    }
-    picker.onchange=update;
-    update();
-    const remove=button('×',()=>{rows.delete(line);line.remove()});
-    remove.setAttribute('aria-label','Remove skill');
+    const line=row(labeled('Skill',name),labeled('Level',level),labeled('Progress %',progress));
     line.classList.add('skillRow');
-    line.append(preview,pickLabel,nameLabel,levelLabel,manualLevel,remove);
-    list.append(line);
-    rows.set(line,()=>{
-      if(picker.value!=='custom')return {skillKey:picker.value,skill:catalog.skills.get(picker.value)?.name||'',level:levels.value};
-      if(!selected&&entry.skillKey&&name.value===entry.skill&&level.value===entry.level)return entry;
-      return {skill:name.value,level:level.value};
-    });
+    const remove=button('×',()=>line.remove());
+    remove.setAttribute('aria-label','Remove skill');
+    line.append(remove);manual.append(line);
+    line.readSkill=()=>{
+      const record={skill:name.value.trim(),level:level.value.trim()};
+      if(entry.skillKey&&record.skill===entry.skill&&record.level===entry.level)record.skillKey=entry.skillKey;
+      if(progress.value!=='')record.progress=progress.valueAsNumber;
+      return record;
+    };
+  }
+  function read(){
+    const result=[];
+    for(const [key,{level,percent}] of controls){
+      if(!level.value)continue;
+      const record={skillKey:key,skill:catalog.skills.get(key).name,level:level.value};
+      if(percent.value!=='')record.progress=percent.valueAsNumber;
+      result.push(record);
+    }
+    for(const line of manual.children)result.push(line.readSkill());
+    return result;
   }
   function scanSkills(){
-    const current=[...rows.values()].map(read=>read());
-    const key=e=>catalog?profileSkill(catalog,e)?.key:skillName(e.skill);
+    const current=read();
     scanDialog('skills',current,selected=>{
-      const update=new Map(selected.map(e=>[key(e),e]));
+      const update=new Map(selected.map(e=>[keyFor(e),e]));
       if(update.size!==selected.length)throw Error('Select just one level per skill.');
-      if(current.filter(e=>!update.has(key(e))).length+update.size>200)throw Error('Limit of 200 skills per Seedling.');
-      for(const [line,read] of rows){
-        if(update.has(key(read()))){line.remove();rows.delete(line)}
+      if(current.filter(e=>!update.has(keyFor(e))).length+update.size>200)throw Error('Limit of 200 skills per Seedling.');
+      for(const line of [...manual.children])if(update.has(keyFor(line.readSkill())))line.remove();
+      for(const entry of selected){
+        const fields=controls.get(entry.skillKey);
+        if(!fields){addManual(entry);continue}
+        fields.level.value=entry.level;fields.percent.disabled=false;
+        fields.percent.value=entry.progress??'';
+        reveal(entry.skillKey);
       }
-      for(const entry of selected)add(entry);
+      requirements();
     },catalog);
   }
-  box.append(row(el('h3','Skills'),button('Scan skills',scanSkills),button('+ Add skill',()=>add())),
-    el('small',choices.length?'Select a skill and its current level to compare recipes in Crafting.':
-      'Catalog unavailable. You can still record skills manually.'),list);
-  for(const entry of entries)add(entry);
-  function collect(){
-    profile.skills=[...rows.values()].map(read=>read());
+  const toolbar=el('div',undefined,'skillTools');
+  if(editing)toolbar.append(el('h3','Skills'),button('Scan skills',scanSkills));
+  if(catalog?.skills.size){
+    for(const root of catalog.tree.children.get(null)||[])tree.append(buildNode(root,0));
+    requirements();
+    toolbar.append(button('Expand all',()=>folds.forEach(open=>open(true))),
+      button('Collapse all',()=>folds.forEach(open=>open(false))));
+  }
+  box.append(toolbar);
+  if(editing)box.append(el('small',controls.size?
+    'Expand a skill to enter its specialties. Choose — to clear a level. Progress is optional.':
+    'Catalog unavailable. You can still record skills manually.'));
+  box.append(tree);
+  for(const entry of custom)addManual(entry);
+  if(custom.length&&controls.size)box.append(el('h4','Other recorded skills'));
+  box.append(manual);
+  if(editing)box.append(button(controls.size?'+ Custom skill':'+ Add skill',()=>addManual()));
+  return {box,collect(){
+    profile.skills=read();
     if(!catalog)return;
     const seen=new Set();
     for(const entry of profile.skills){
@@ -734,8 +839,7 @@ function skillEditor(entries,profile,catalog){
       if(seen.has(match.key))throw Error('Keep one level for '+match.skill.name+' in Skills.');
       seen.add(match.key);
     }
-  }
-  return {box,collect};
+  }};
 }
 function groupEditor(key,fields,entries,profile){
   const box=el('section',undefined,'group'), list=el('div');
@@ -852,7 +956,7 @@ function editSeedling(s,business,scheduleOnly=false,selectedEvent){
     if(key==='schedules'||scheduleOnly)continue;
     const entries=[...(p[key]||[])];
     if(key==='businesses'&&business)entries.push({business});
-    const group=key==='skills'?skillEditor(entries,profile,profileCatalog):groupEditor(key,keys,entries,profile);
+    const group=key==='skills'?skillSection(entries,profileCatalog,profile):groupEditor(key,keys,entries,profile);
     form.append(group.box);groups.push(group);
   }
   form.append(schedule.box);

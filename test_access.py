@@ -173,6 +173,16 @@ class AccessTests(unittest.TestCase):
         self.request(route, self.user, {"previous": "Spring", "name": "", "remove": True})
         self.assertEqual(self.request("/api/profiles", self.user)["cultivators"], ["Autumn", "Winter"])
 
+    def test_optional_skill_progress(self):
+        self.create()
+        skill = {"skill": "Gardening", "level": "4", "skillKey": "garden"}
+        for invalid in (-1, 101, True, 20.5, "3"):
+            bad = {"name": "Ivy", "skills": [skill | {"progress": invalid}]}
+            self.request("/api/seedlings", self.user, {"profile": bad}, 400)
+        entries = [skill | {"progress": 0}, {"skill": "Custom", "level": "2", "progress": 99}]
+        self.request("/api/seedlings", self.user, {"profile": {"name": "Ivy", "skills": entries}})
+        self.assertEqual(self.request("/api/profiles", self.user)["seedlings"][0]["profile"]["skills"], entries)
+
     def test_skill_roster_private_and_demo_separate(self):
         self.create()
         url = "/api/profiles?view=skills"

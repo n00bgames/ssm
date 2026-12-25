@@ -17,6 +17,27 @@ test('merge a clipped block with its complete reading and preserve different wee
 });
 const {craftBatch,craftTime,skillPath,indexCrafting,skillLevels,matchRecipe}=require('./crafting.js');
 
+test('skills nest recursively in root and unlock order even when input is shuffled',()=>{
+  const c=indexCrafting({skills:{
+    Z:{name:'Craft',id:8},B:{name:'Kiln',id:5,parent:'A',level:1},
+    E:{name:'Glaze',id:2,parent:'B',level:8},A:{name:'Art',id:4},
+    D:{name:'Paint',id:1,parent:'A',level:3},C:{name:'Clay',id:3,parent:'A',level:1}
+  },items:{},recipes:[]});
+  assert.deepEqual(c.tree.ordered.map(n=>[n.key,n.depth]),[['A',0],['C',1],['B',1],['E',2],['D',1],['Z',0]]);
+  assert.equal(c.tree.extra.size,0);
+});
+test('preserve leaves without recipe links and keep training-only skills in the main list',()=>{
+  const c=indexCrafting({skills:{A:{name:'Art'},B:{name:'Clay',parent:'A',level:1},
+    C:{name:'Glaze',parent:'A',level:2}},items:{},recipes:[{inputs:[],outputs:[],machines:[],trains:['C']}]});
+  assert.deepEqual(c.tree.children.get('A'),['C','B']);
+  assert.deepEqual([...c.tree.extra],['B']);
+});
+test('overlapping scans preserve 0%, fill gaps and flag conflicting progress',()=>{
+  const a={skill:'Clay',level:3};
+  assert.deepEqual(mergeScans('skills',[a,{...a,progress:0}]),[{...a,progress:0}]);
+  assert.deepEqual(mergeScans('skills',[{...a,progress:3},{...a,progress:7}]),[{...a,progressConflict:true}]);
+});
+
 const catalog=indexCrafting({items:{},recipes:[],skills:{
   A:{name:'Garden Lore',max:30},B:{name:'Brewing',parent:'A',level:3,max:20},
   C:{name:'Blending',parent:'B',level:8,max:10},D:{name:'Other',max:10},E:{name:'Other',max:20}
