@@ -14,6 +14,8 @@
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text)}
+.credits{font-size:13px;color:var(--muted);text-align:center;line-height:1.65;text-wrap:balance;padding:20px 4vw 28px;border-top:1px solid var(--edge)}
+.credits a{color:var(--sun);text-underline-offset:3px}
 ::selection{color:var(--bg);background:var(--sun)}
 header{overflow:hidden;position:relative;background:var(--header);border-bottom:1px solid var(--edge)}
 .contours{position:absolute;height:100%;width:65%;left:22%;color:var(--orange);opacity:.28;pointer-events:none}
@@ -239,6 +241,10 @@ a{color:var(--sun);text-underline-offset:3px}
 </div>
 </section>
 </main>
+<footer class="credits">
+  Game data shared by <a href="https://seed.tacobuild.com/" target="_blank" rel="noopener noreferrer">TacoSeed</a>.<br>
+  All SEED game images and data, including item information, are the property of Klang.
+</footer>
 <dialog id="editor" aria-labelledby="editorTitle"></dialog>
 <dialog id="deleteDialog" aria-labelledby="deleteTitle"></dialog>
 <dialog id="chartDialog" aria-labelledby="chartTitle"></dialog>

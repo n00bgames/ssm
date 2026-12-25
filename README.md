@@ -149,6 +149,12 @@ This is an early single-server prototype. The local Docker build passed Rust and
 
 Real game exports, databases and secrets are private and excluded from version control. Synthetic tests only are bundled. No official affiliation with SEED is claimed.
 
+## Attribution
+
+Thank you to [TacoSeed](https://seed.tacobuild.com/) for sharing the SEED game data used as a reference for SSM.
+
+All SEED game images and data, including information about items, recipes, activities and skills, are the property of Klang. SSM’s open-source license covers the application code and does not grant rights to Klang’s game content.
+
 ## License
 
 SSM is licensed under the [GNU Affero General Public License, version 3](LICENSE).
