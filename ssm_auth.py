@@ -13,6 +13,7 @@ CAPABILITIES = {"reports.view": "View reports", "reports.post": "Post reports",
                 "transactions.sender": "View transaction sender",
                 "transactions.recipient": "View transaction recipient",
                 "business.logo": "Manage business logo",
+                "business.stockpiles": "Manage branches, counts and targets (requires View reports)",
                 "society.logo": "Manage society logo", "society.link": "List society for business assignment",
                 "society.stockpiles": "Manage stockpile targets (requires View reports)"}
 SESSION_SECONDS = 12 * 3600

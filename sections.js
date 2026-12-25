@@ -393,6 +393,7 @@ function deleteButton(entity,kind,report){
       form.append(note('This removes the '+kind+', its '+info.imports+' imported ZIP(s), all their rows and '+info.rules+' permission rule(s).'));
       if(info.public)form.append(note('Its public login showcase entry will be removed.'));
       if(info.stockpiles)form.append(note(info.stockpiles+' shared stockpile target(s) will be deleted.'));
+      if(info.branches)form.append(note(info.branches+' branch(es), including their counts and targets, will be deleted.'));
       if(info.logo)form.append(note('Its '+kind+' logo and any pending replacement will be deleted.'));
       if(info.links)form.append(note(kind==='society'?info.links+' linked business(es) will remain without a society.':
         'The ownership and society links will be cleared.'));
@@ -460,6 +461,13 @@ function directory(kind){
     }));
     box.append(heading);
     if(!society){
+      if(index>=0)box.append(button('Branches & stock',async()=>{
+        $('entity').value=index;
+        $('entityName').value=item.name;
+        state.tab='Stockpiles';
+        await load();
+        $('rangePanel').scrollIntoView();
+      }));
       businessCard(item,box);
       if(item.editLogo&&entry)box.append(uploader('business',logo,{entity:item.name}),
         el('small',photoHint+'. The Host reviews new logos before they appear.'));
@@ -483,6 +491,9 @@ function directory(kind){
 }
 function reportPage(kind,prefer,tab){
   state.entities=state.allEntities.filter(e=>e.entity_kind===kind);
+  if(kind==='business')for(const b of profiles.businesses){
+    if(b.stockAccess&&!state.entities.some(e=>e.entity===b.name))state.entities.push({entity:b.name,entity_kind:kind,reports:0});
+  }
   directory(kind);
   $('entity').replaceChildren();
   $('postTarget').replaceChildren();
@@ -498,9 +509,9 @@ function reportPage(kind,prefer,tab){
     option($('entity'),i,e.entity);
     if(e.entity===prefer)$('entity').value=i;
   });
-  state.tab=kind==='society'&&tab==='stockpiles'?'Stockpiles':'Overview';
+  state.tab=tab==='stockpiles'?'Stockpiles':'Overview';
   for(const tab of $('tabs').children){
-    const societyOnly=['Population & economy','Workforce & needs','Healthcare','Resources','Stockpiles'];
+    const societyOnly=['Population & economy','Workforce & needs','Healthcare','Resources'];
     tab.hidden=kind==='business'?societyOnly.includes(tab.textContent):tab.textContent==='Medical sales';
   }
   show('reports',true);

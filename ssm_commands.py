@@ -222,8 +222,8 @@ def report(db, user, name, args):
                        ORDER BY crisis_count DESC LIMIT 5""", params=(s["sim_hour"],)))
         elif name != "alerts":
             lines.append("No society statistics in this window.")
-    if name == "alerts" and kind == "society":
-        lines.extend(ssm_stockpiles.alert_lines(db, user, entity, tau))
+    if name == "alerts":
+        lines.extend(ssm_stockpiles.alert_lines(db, user, entity, tau, kind))
     if name == "healthcare":
         data = ssm_healthcare.summary(db, user, entity, kind, start, end)
         lines.append("Supply activity, not individual treatments. — = unobserved. Includes permitted linked sellers.")

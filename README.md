@@ -153,6 +153,18 @@ The 7, 30 and 90 tau windows end at the latest stock snapshot within the selecte
 
 **To restock** is the positive difference between target and observed stock. If inventory trails the latest imported society report in the selected range by 48 simulation hours or more, SSM pauses recommendations. Dates refer to imported game time. The demo has a fictional clinic shortfall at `/demo/#societies?tab=stockpiles`.
 
+## Business branches and inventory
+
+Open **Businesses → Branches & stock**. The Host can grant **View reports** and **Manage branches, counts and targets** for a particular business. Its branches share those permissions. A business owner or linked society does not automatically gain report access. Only the Host can delete a branch.
+
+1. Add a branch with a name and optional location. Select **New count** and enter the Avesta year and tau (1–24) or the absolute tau used in reports. SSM uses year × 24 + tau − 1. Each branch has one count per tau. Use **View containers** to correct or continue an existing count.
+2. Name each physical container separately. Upload multiple PNG, JPEG or WebP screenshots of that container or paste screenshots one at a time. Crop each image to the open inventory panel, including the white numbers on black badges. Use up to 8 MiB and 12 megapixels per image. For another platform choose **Add container**.
+3. Each scan saves the count as a draft. Use **Save draft** for subsequent edits. Only that business’s inventory editors can review drafts. The server processes screenshots locally and keeps reduced review copies in the draft (up to 100). Crop out private details before uploading. Finishing or deleting the count removes those copies from the record. Earlier database backups may still contain them.
+4. Correct item names, quantities, current load and maximum capacity before confirming. Shared icons can represent several items. Without the catalog, type names manually. Remove overlaps between sections and add missing stacks. Load measures occupied space, which can differ from the number of units. If a crop omits the capacity bar, leave unknown values blank.
+5. **Finish count** makes reviewed stock available to business report viewers and includes it in trends. Record zero explicitly for an empty item. A container with no stacks requires zero load. Missing items remain unknown.
+
+Select an item to set the branch minimum and target. **Business totals** combines each branch’s latest finished count in the report range. Check the dated columns for incomplete coverage and mixed dates. The table shows recorded units only. Finance exports lack inventory snapshots, and business counts never change a society’s stock. The read-only demo at `/demo/#businesses?tab=stockpiles` includes two fictional branches.
+
 ## Limitations and next steps
 
 SSM runs on a single server. See [GitHub Actions](https://github.com/n00bgames/ssm/actions/workflows/ci.yml) for the latest build results. Enter entity names consistently because renaming is unavailable. Export metadata can leave reporting windows incomplete. Historical revisions require manual review. Crafting calculations use snapshot recipes and do not check society inventory. Resource totals reflect recorded events only. Aggregate rates and skills describe the society as a whole. No exact real-time epoch is established.
