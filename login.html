@@ -15,7 +15,10 @@ body::before{content:"";position:absolute;inset:0;z-index:-1;background:
   repeating-radial-gradient(ellipse 66% 86% at 2% 125%, transparent 0 13px,#ff871133 14px, transparent 15px),
   repeating-radial-gradient(ellipse 86% 80% at 105% -30%,transparent 0 13px,#ffc21a26 14px,transparent 15px);
   mask-image:linear-gradient(138deg,transparent 19%,black 37%,transparent 60%,black 105%)}
+body{grid-template-rows:1fr auto;grid-template-columns:minmax(0,1fr);gap:28px}
 main{width:min(100%,410px)}
+.credits{font-size:13px;color:#c3c1b7;text-align:center;line-height:1.65;text-wrap:balance}
+.credits a{color:#ffc21a;text-underline-offset:3px}
 .home{width:244px;max-width:80%;display:block;margin:0 auto 32px}
 .home img{width:100%;display:block}
 section{background:#272726;border:1px solid #484742;border-radius:22px;padding:clamp(24px,5vw,34px);box-shadow:0 18px 70px #0003}
@@ -57,6 +60,10 @@ dt{color:#c3c1b7}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;c
 <small id="kind"></small><h2 id="featured"></h2><dl id="metrics"></dl>
 </section>
 </main>
+<footer class="credits">
+  Game data shared by <a href="https://seed.tacobuild.com/" target="_blank" rel="noopener noreferrer">TacoSeed</a>.<br>
+  All SEED game images and data, including item information, are the property of Klang.
+</footer>
 <script>
 const $ = id => document.getElementById(id);
 function openDashboard(){
