@@ -66,8 +66,10 @@ class DiscordTests(unittest.TestCase):
             self.assertIn(ssm_demo.TOWN, text)
             self.assertNotIn("Sender", text)
         self.assertIn("sold", self.call("healthcare", entity=ssm_demo.TOWN))
+        self.assertIn("Cold Compress · 60 in stock · 90 to target", self.call("alerts", entity=ssm_demo.TOWN))
         with self.db:
             self.db.execute("DELETE FROM access_rules")
+        self.assertNotIn("Cold Compress", self.call("alerts", entity=ssm_demo.TOWN))
         self.assertNotIn(ssm_demo.TOWN, self.call("economy", entity=ssm_demo.TOWN))
         self.assertIn("disconnected", self.call("unlink"))
         self.assertIn("Invalid", self.call("link", code=self.code))

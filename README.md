@@ -145,6 +145,14 @@ Supply `--end-day` for a nonstandard report filename. CLI analytics accepts `--s
 - Browse and filter every time-indexed raw dataset (200 rows/page) and export up to one million filtered canonical rows per CSV. Category summary originals remain in the database; canonical categories are recalculated from transactions. All original rows, including duplicates, remain in each archived source.
 - Select entity and tau range. The dashboard uploads reports to the SSM server you are using. All users of that instance share its database.
 
+## Society stockpiles
+
+Open **Societies → Stockpiles** with access to the society’s reports. Import a society statistics ZIP to populate the supply list. Select a supply to view its history and set a shared minimum and target. The Host can delegate **Manage stockpile targets** to a role or person with **View reports** for that society. Removing a target preserves inventory history. Deleting a society removes its watchlist.
+
+The 7, 30 and 90 tau windows end at the latest stock snapshot within the selected report dates. SSM uses the final snapshot of each tau. It treats an absent item as unknown. Net change per tau uses the first and last quantities divided by elapsed simulation time. A declining trend needs at least three readings covering half the window to estimate time to depletion. The estimate assumes the same net decline continues. Check **Resources** separately for recorded use, production and decay.
+
+**To restock** is the positive difference between target and observed stock. If inventory trails the latest imported society report in the selected range by 48 simulation hours or more, SSM pauses recommendations. Dates refer to imported game time. The demo has a fictional clinic shortfall at `/demo/#societies?tab=stockpiles`.
+
 ## Limitations and next steps
 
 SSM runs on a single server. See [GitHub Actions](https://github.com/n00bgames/ssm/actions/workflows/ci.yml) for the latest build results. Enter entity names consistently because renaming is unavailable. Export metadata can leave reporting windows incomplete. Historical revisions require manual review. Crafting calculations use snapshot recipes and do not check society inventory. Resource totals reflect recorded events only. Aggregate rates and skills describe the society as a whole. No exact real-time epoch is established.

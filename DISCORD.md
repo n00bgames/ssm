@@ -29,6 +29,8 @@ docker run -d --name ssm-discord --restart unless-stopped \
 
 ## Member workflow
 
+The existing `/ssm alerts` command also checks shared stockpile targets for the selected society. It reports empty supplies, quantities below minimum, projected depletion within seven tau and missing readings. Run it on demand. Update the listener image alongside the website to pick up the new calculation.
+
 - **News** and **help** need no SSM account. Other data requires pairing. Generate a code in **User**, use `/ssm link` privately within five minutes and refresh User to verify the Discord ID. Never share a code. Unlink in either place. Password changes and disabling accounts revoke pairing. Revoke links after restoring old backups if access changed.
 - **Reports** lists authorized entities. Use the exact name for trends, compare, economy, trade, jobs, population, alerts and healthcare. Optional kind disambiguates names. Windows run from 1 to 90 tau, default 7, through the latest report for that entity. Check coverage before comparing totals. No sender or recipient names are returned.
 - **Catalog** commands item, machine, recipe, materials, progression and craftable require locally installed game data. Game data belongs to Klang and is provided via [TacoSeed](https://seed.tacobuild.com/). Use item or skill IDs for ambiguous names. Materials stop at ambiguous branches and uncertain outputs.

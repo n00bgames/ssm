@@ -27,13 +27,14 @@ import ssm_newsroom
 import ssm_pitches
 import ssm_editorial
 import ssm_issues
+import ssm_stockpiles
 import ssm_commands
 import ssm_delete
 import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/scan.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/scan.js", "/stockpiles.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -55,6 +56,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         ssm_newsroom.initialize(db)
         ssm_editorial.initialize(db)
         ssm_issues.initialize(db)
+        ssm_stockpiles.initialize(db)
         ssm_commands.initialize(db)
     limiter = auth.LoginLimiter()
     backup_limiter = auth.LoginLimiter()
@@ -154,7 +156,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         return self.icon(params.get("id", ""), True)
                     if route not in ("/api/session", "/api/profiles", "/api/entities",
                             "/api/entity-profile", "/api/analytics", "/api/rows", "/api/export",
-                            "/api/chart-transactions", "/api/healthcare", "/api/picture"):
+                            "/api/chart-transactions", "/api/healthcare", "/api/stockpiles", "/api/picture"):
                         raise auth.AuthError("Unavailable in the example world.")
                     with closing(ssm_demo.open_demo()) as demo:
                         return self.read_api(demo, ssm_demo.USER, route, params, demo_showcase)
@@ -267,6 +269,11 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 rights = auth.permissions(db, user)
                 return self.js([item for item in entities(db) if user["role"] == "host" or
                                 "reports.view" in rights.get((item["entity"], item["entity_kind"]), set())])
+            if path == "/api/stockpiles":
+                with db:
+                    db.execute("BEGIN")
+                    result = ssm_stockpiles.summary(db, user, p)
+                return self.js(result)
             if path == "/api/healthcare":
                 with db:
                     db.execute("BEGIN")
@@ -347,6 +354,15 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             self.js({"error": "Not found"}, 404)
 
         def write_api(self, db, user, path, p, token):
+            if path == "/api/stockpiles":
+                data = self.json_body()
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    result = ssm_stockpiles.change(db, fresh, data)
+                return self.js(result)
             if path == "/api/discord":
                 data = self.json_body()
                 with db:

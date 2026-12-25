@@ -9,6 +9,9 @@
 !ssm_newsroom.py
 !ssm_editorial.py
 !ssm_issues.py
+!ssm_stockpiles.py
+!test_stockpiles.py
+!stockpiles.js
 !ssm_discord.py
 !ssm_commands.py
 !test_discord.py

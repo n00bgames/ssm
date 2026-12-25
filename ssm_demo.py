@@ -11,6 +11,7 @@ import zipfile
 from seed_analytics import connect, cols, import_zip, STATISTICS
 import ssm_auth as auth
 import ssm_profiles as profiles
+import ssm_stockpiles
 from ssm_showcase import Showcase
 
 TOWN = "Willow Basin"
@@ -136,6 +137,13 @@ def reports(db):
         for resource in (*SUPPLIES, "Timber", "Grain"):
             for kind, count in (("stock", rng.randint(60, 420)), ("made", rng.randint(5, 24)),
                                 ("used", rng.randint(2, 16)), ("decayed", rng.randint(0, 3))):
+                if kind == "stock":
+                    if resource == "Cold Compress":
+                        count = 60 + (240-day)*4
+                    elif resource == "Bandage":
+                        count = 190 + i
+                    elif resource == "Grain":
+                        count = 400 - i*2
                 if count:
                     stats["resources"].append((h, day, kind, resource, count))
         stats["resources"].append((h, day, "gathered", "Timber", rng.randint(14, 80)))
@@ -188,10 +196,15 @@ def build():
     with closing(connect(":memory:")) as db:
         auth.initialize(db)
         profiles.initialize(db)
+        ssm_stockpiles.initialize(db)
         db.execute("""INSERT INTO accounts(id,username,email,role,enabled,password_hash)
                       VALUES (1,?,'sky@example.invalid','guest',0,'')""", (USER["username"],))
         db.commit()
         reports(db)
+        db.executemany("INSERT INTO stockpile_goals VALUES(?,?,?,?,?)", [
+            (TOWN, "Cold Compress", 80, 150, "demo1"),
+            (TOWN, "Bandage", 100, 250, "demo2"),
+            (TOWN, "Grain", 200, 300, "demo3")])
         db.execute("INSERT INTO business_links(entity,owner,society) VALUES (?,?,?)", (SHOP, 1, TOWN))
         db.commit()
         roster(db)

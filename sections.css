@@ -1,4 +1,41 @@
 [hidden],.hidden{display:none!important}
+.stockView .stockHead{align-items:center;gap:10px}
+.stockHead h2{margin:0;overflow-wrap:anywhere}
+.stockHead p{margin:3px 0}
+.stockHead>:first-child{margin-right:auto}
+.stockHead .row{gap:5px}
+.stockHead .row button{padding:7px 14px;min-height:36px}
+.stockHead [aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:var(--bg)}
+.stockView .cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+.stockView .metric:nth-child(2) strong,.stockView .stockCallout{color:var(--sun)}
+.stockView .stockCallout{font-size:18px;font-weight:650}
+.stockView .panel{scroll-margin-top:20px}
+.stockView .tablewrap{max-height:62vh}
+.stockView .stockDates{display:flex;gap:6px 24px;flex-wrap:wrap;padding:14px 0;border-top:1px solid var(--edge);margin-top:14px;color:var(--muted);font-size:14px}
+.stockDates strong{color:var(--text)}
+.stockView summary{cursor:pointer;color:var(--sun)}
+.stockView details p{max-width:86ch}
+.stockView .grow{flex-basis:155px}
+.stockView .grow:first-child{flex-grow:2}
+.stockView .grow :is(input,select){width:100%}
+.stockView td,.stockView th{padding:9px 12px}
+.stockView th{cursor:default;text-decoration:none}
+.stockView td:first-child,.stockView th:first-child{position:sticky;left:0;z-index:1;background:var(--panel);border-right:1px solid var(--edge)}
+.stockView td:first-child{min-width:clamp(112px,30vw,180px)}
+.stockView th:first-child{z-index:3;background:var(--raised)}
+.stockView .stockOpen{border:none;background:none;min-height:32px;padding:0;color:var(--sun);text-align:left;white-space:normal;max-width:min(36vw,250px);overflow-wrap:anywhere}
+.stockView .stockOpen:hover{text-decoration:underline}
+.stockFlag{display:inline-block;font-size:13px;padding:4px 10px;border-radius:14px;color:var(--muted);background:var(--raised);font-weight:600}
+.stockFlag.empty,.stockFlag.low{color:#ffb39d;background:#512f28}
+.stockFlag.risk,.stockFlag.refill{color:#ffce68;background:#483919}
+.stockFlag.met{color:var(--gain);background:#2c4021}
+.stockFlag.missing,.stockFlag.stale{color:#b4ddff;background:#233b50}
+@media(max-width:760px){
+  .stockView .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stockView th,.stockView td{padding:8px}
+  .stockView .grow{flex-basis:100%}
+  .stockView .stockOpen{max-width:110px}
+}
 #newsroom{max-width:1140px;margin:auto;overflow-wrap:anywhere}
 #newsroom .row{align-items:center;flex-wrap:wrap;gap:14px}
 #newsroom h2,#newsroom h3{margin:0 auto 0 0}
