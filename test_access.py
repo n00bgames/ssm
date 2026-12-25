@@ -480,9 +480,37 @@ class AccessTests(unittest.TestCase):
             self.assertFalse(self.request(url, self.host)["available"])
             self.request(url, self.host, {"target": "b"*40}, 400)
 
+    def test_public_demo_never_uses_a_live_session(self):
+        self.create()
+        self.assertIn(b'href="/demo/">Explore demo', self.request("/"))
+        self.request("/demo", status=302)
+        page = self.request("/demo/")
+        for asset in ("sections.css", "charts.js", "healthcare.js", "scheduler.js", "sections.js"):
+            self.assertIn(f'="{asset}"'.encode(), page)
+            self.assertTrue(self.request("/demo/"+asset))
+            self.request("/"+asset, status=401)
+        with patch.object(auth, "current", side_effect=AssertionError("Demo consulted live auth")):
+            player = self.request("/demo/api/session")
+            self.assertEqual(self.cookie_header, "")
+            self.assertEqual(player["user"]["role"], "guest")
+            self.assertEqual(self.request("/demo/api/session", self.host), player)
+            self.assertEqual(len(self.request("/demo/api/profiles")["seedlings"]), 2)
+            self.assertEqual(len(self.request("/demo/api/entities")), 2)
+            self.request("/demo/api/analytics?entity=Oak&kind=business", status=403)
+            self.request("/demo/api/login", body={}, status=403)
+            self.request("/demo/api/logout", self.host, {}, 403)
+            self.request("/demo/api/seedlings", body={}, status=403)
+            self.request("/demo/api/admin/backups", status=403)
+            self.request("/demo/api/admin/backups/download", self.host, {}, 403)
+            self.request("/demo/api/admin", self.host, status=403)
+        self.assertIsNone(self.request("/api/session")["user"])
+        self.assertEqual(self.request("/api/session", self.host)["user"]["role"], "host")
+        for route in ("profiles", "entities", "analytics", "admin/backups"):
+            self.request("/api/"+route, status=401)
+        self.request("/api/admin/backups/download", body={}, status=401)
+
     def test_isolated_example_world(self):
         self.create()
-        self.request("/demo/api/profiles", status=401)
         guest = self.member | {"role": "guest", "username": "Visitor", "email": ""}
         self.request("/api/admin/accounts", self.host, guest)
         cookie = self.login("Visitor")
@@ -491,8 +519,10 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(player["user"]["role"], "guest")
         self.assertEqual(player["postTargets"], [])
         self.assertEqual(self.request("/demo/api/session", self.host), player)
+        self.assertEqual(self.request("/demo/api/session"), player)
         self.assertEqual(self.request("/api/session", cookie)["user"]["username"], "Visitor")
         data = self.request("/demo/api/profiles", cookie)
+        self.assertEqual(self.request("/demo/api/profiles"), data)
         self.assertEqual(len(data["seedlings"]), 2)
         self.assertFalse(data["businesses"][0]["editLogo"])
         self.assertFalse(data["businesses"][0]["edit"])
@@ -501,11 +531,12 @@ class AccessTests(unittest.TestCase):
         self.assertNotIn("Oak", json.dumps(data))
         town = "?entity=Willow+Basin&kind=society"
         shop = "?entity=Fern+%26+Field+Apothecary&kind=business"
-        self.assertEqual(len(self.request("/demo/api/analytics"+town, cookie)["society"]["series"]), 90)
-        self.assertTrue(self.request("/demo/api/healthcare"+town, cookie)["supplies"])
-        self.assertTrue(self.request("/demo/api/entity-profile"+shop, cookie)["metrics"])
-        self.assertEqual(self.request("/demo/api/chart-transactions"+shop+"&day=200&metric=net", cookie)["count"], 5)
-        self.assertIn(b"Local Delivery", self.request("/demo/api/export"+shop+"&table=transactions", cookie))
+        self.assertEqual(len(self.request("/demo/api/analytics"+town)["society"]["series"]), 90)
+        self.assertTrue(self.request("/demo/api/healthcare"+town)["supplies"])
+        self.assertTrue(self.request("/demo/api/entity-profile"+shop)["metrics"])
+        self.assertEqual(self.request("/demo/api/chart-transactions"+shop+"&day=200&metric=net")["count"], 5)
+        self.assertIn(b"Local Delivery", self.request("/demo/api/export"+shop+"&table=transactions"))
+        self.assertEqual(len(self.request("/demo/api/rows"+shop+"&table=transactions&category=Business+Tax")), 90)
         self.request("/demo/api/analytics?entity=Oak&kind=society", self.host, status=403)
         self.request("/api/analytics"+shop, cookie, status=403)
         self.request("/demo/api/admin/backups", self.host, status=403)
