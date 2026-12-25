@@ -3,6 +3,7 @@ from contextlib import closing
 import base64
 import csv
 from http.client import HTTPConnection
+import io
 import json
 from pathlib import Path
 import secrets
@@ -11,6 +12,8 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+
+from PIL import Image
 
 import ssm_auth as auth
 import ssm_deploy as deploy
@@ -449,7 +452,7 @@ class AccessTests(unittest.TestCase):
         self.assertNotIn("logo", self.request(profile, self.user))
         self.request("/api/admin/showcase", self.host, {"entity": "Oak", "kind": "business", "metrics": ["income"]})
         self.assertTrue(self.request(profile, self.user)["logo"])
-        self.assertNotIn("logo", self.request("/api/showcase"))
+        self.assertEqual(base64.b64decode(self.request("/api/showcase")["logo"]), approved)
         self.request(url, self.user, png)
         self.assertEqual(self.request(url, self.user), approved)
         rid = self.request(queue, self.host)[0]["id"]
@@ -465,6 +468,39 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.request(queue, self.host), [])
         self.request(url, self.user, status=404)
         self.request(profile, self.user, status=404)
+
+    def test_showcase_logo_follows_selected_kind_and_approval(self):
+        self.create()
+        path = "/api/admin/showcase"
+        target = {"entity": "Oak", "kind": "society"}
+        picture = "/api/picture?type=society&entity=Oak"
+        public = "/api/showcase?kind=business&entity=Oak"
+
+        def upload(color):
+            data = io.BytesIO()
+            Image.new("RGBA", (400, 200), color).save(data, "PNG")
+            self.request(picture, self.host, data.getvalue())
+
+        def preview():
+            png = base64.b64decode(self.request(public)["logo"])
+            with Image.open(io.BytesIO(png)) as img:
+                self.assertEqual(img.size, (160, 80))
+                return img.getpixel((0, 0))
+
+        upload("red")
+        self.request(path, self.host, target | {"metrics": ["income"]})
+        self.assertNotIn("logo", self.request(public))
+        self.approve_one("society")
+        self.assertEqual(preview(), (255, 0, 0, 255))
+        self.request(picture, status=401)
+        upload("blue")
+        self.assertEqual(preview(), (255, 0, 0, 255))
+        self.approve_one("society")
+        self.assertEqual(preview(), (0, 0, 255, 255))
+        self.request(path, self.host, target | {"metrics": []})
+        self.assertEqual(self.request(public), {})
+        self.request(path, self.host, target | {"kind": "business", "metrics": ["income"]})
+        self.assertNotIn("logo", self.request(public))
 
     def test_showcase_only_exposes_selected_numeric_values(self):
         self.create()

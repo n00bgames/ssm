@@ -34,8 +34,11 @@ button:hover{background:#ffda6a}button:disabled{opacity:.65;cursor:wait}
 :focus-visible{outline:3px solid #ffc21a;outline-offset:3px}
 p{color:#c3c1b7;margin:12px 0 0}#error{color:#ff997b}#error:empty{display:none}
 #spotlight{margin-top:20px;padding:22px 28px;overflow-wrap:anywhere}
+#spotlight header{display:flex;align-items:center;gap:16px;margin-bottom:16px}
+#featuredLogo{width:clamp(54px,16vw,76px);height:auto;aspect-ratio:1;object-fit:contain;flex:none}
 #spotlight small{color:#b4dc66;text-transform:uppercase;letter-spacing:.12em}
 h2{margin:3px 0 16px;font-size:21px}
+#featured{margin-bottom:0;line-height:1.25}
 dl{margin:0;display:grid;gap:8px}
 dl div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #484742;padding-top:8px}
 dt{color:#c3c1b7}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;color:#ffc21a}
@@ -57,7 +60,11 @@ dt{color:#c3c1b7}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;c
 <p class="demoHint">Read-only sample data · No sign-in required</p>
 </section>
 <section id="spotlight" aria-labelledby="featured" hidden>
-<small id="kind"></small><h2 id="featured"></h2><dl id="metrics"></dl>
+<header>
+  <img id="featuredLogo" alt="" width="76" height="76" hidden>
+  <div><small id="kind"></small><h2 id="featured"></h2></div>
+</header>
+<dl id="metrics"></dl>
 </section>
 <section id="latestIssue" class="latestIssue" hidden></section>
 </main>
@@ -86,6 +93,14 @@ async function spotlight(){
     $('metrics').append(row);
   }
   $('spotlight').hidden=false;
+  if(data.logo){
+    const img=$('featuredLogo');
+    const png=new Blob([Uint8Array.from(atob(data.logo),c=>c.charCodeAt(0))],{type:'image/png'});
+    const url=URL.createObjectURL(png);
+    img.onload=()=>{img.hidden=false;URL.revokeObjectURL(url)};
+    img.onerror=()=>URL.revokeObjectURL(url);
+    img.src=url;
+  }
 }
 async function init(){
   try {
