@@ -23,6 +23,8 @@ import ssm_update
 import ssm_deploy
 import ssm_profiles as profiles
 import ssm_scan
+import ssm_newsroom
+import ssm_pitches
 import ssm_delete
 import ssm_healthcare
 from ssm_showcase import Showcase
@@ -47,6 +49,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         auth.initialize(db)
         ssm_deploy.initialize(db)
         profiles.initialize(db)
+        ssm_newsroom.initialize(db)
     limiter = auth.LoginLimiter()
     backup_limiter = auth.LoginLimiter()
     showcase = Showcase()
@@ -280,6 +283,16 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 return self.send(buf.getvalue(), "text/csv; charset=utf-8",
                                  extra={"Content-Disposition": f'attachment; filename="{table}.csv"'})
             auth.host_only(user)
+            if path == "/api/admin/newsroom":
+                archive = p.get("archive") == "1"
+                result = ssm_newsroom.inbox(db, archive, int(p.get("before", 2**63-1)))
+                result["ideas"] = [] if archive or p.get("before") else ssm_pitches.ideas(db)
+                return self.js(result)
+            if path == "/api/admin/newsroom/page":
+                page = db.execute("SELECT picture FROM newsroom_pages WHERE id=?", (int(p["id"]),)).fetchone()
+                if not page:
+                    return self.js({"error": "Page unavailable."}, 404)
+                return self.send(page[0], "image/jpeg")
             if path == "/api/admin/backups":
                 return self.js(ssm_backup.listing(db))
             if path == "/api/admin/images":
@@ -339,6 +352,18 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 auth.change_password(db, user, self.json_body())
                 return self.js({"ok": True}, extra=self.cookie(""))
             auth.host_only(user)
+            if path == "/api/admin/newsroom":
+                data = self.json_body()
+                if type(data["archive"]) is not bool:
+                    raise ValueError("Invalid archive state.")
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    auth.host_only(fresh)
+                    db.execute("UPDATE newsroom SET archived=? WHERE id=?", (data["archive"], int(data["id"])))
+                return self.js({"ok": True})
             if path in ("/api/admin/backups", "/api/admin/backups/download"):
                 data = self.json_body()
                 fresh = auth.current(db, token)

@@ -8,6 +8,22 @@ __pycache__/
 *.zip
 .env
 .env.*
+*.env
+*.env.*
+.envrc
+config/
+config.*
+*.config.*
+secrets/
+secrets.*
+credentials.*
+newsroom*.json
+newsroom*.toml
+newsroom*.yml
+newsroom*.yaml
+compose.override.*
+docker-compose.override.*
+*.log
 private/
 # Local SEED source data and generated catalog assets supplied by TacoSeed
 game_data/
