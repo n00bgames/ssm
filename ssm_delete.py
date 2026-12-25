@@ -41,11 +41,13 @@ def preview(db, data):
     # Bind confirmation to the exact selection and its dependencies, including new uploads.
     pending = db.execute("SELECT id FROM image_reviews WHERE kind=? AND target=? AND picture IS NOT NULL",
                          (kind, name)).fetchone()
-    snapshot = [action, target, data.get("id"), imports, rules, links, pending[0] if pending else None,
+    goals = [tuple(r) for r in db.execute("SELECT resource,revision FROM stockpile_goals WHERE entity=? ORDER BY resource",
+                                         (name,))] if kind == "society" and action == "entity" else []
+    snapshot = [action, target, data.get("id"), imports, rules, links, goals, pending[0] if pending else None,
                 listing[0] if listing else None,
                 hashlib.sha256(logo[0]).hexdigest() if logo else None]
     revision = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
-    return {"revision": revision, "confirm": selected, "imports": len(imports),
+    return {"revision": revision, "confirm": selected, "imports": len(imports), "stockpiles": len(goals),
             "rules": len(rules), "links": len(links), "logo": bool(logo or pending), "public": bool(listing)}
 
 
@@ -86,6 +88,7 @@ def remove(db, data, token):
             db.execute("DELETE FROM image_reviews WHERE kind=? AND target=?", (kind, name))
             if kind == "society":
                 db.execute("DELETE FROM society_logos WHERE entity=?", (name,))
+                db.execute("DELETE FROM stockpile_goals WHERE entity=?", (name,))
                 db.execute("UPDATE business_links SET society=NULL WHERE society=?", (name,))
             else:
                 db.execute("DELETE FROM business_logos WHERE entity=?", (name,))

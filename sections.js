@@ -392,6 +392,7 @@ function deleteButton(entity,kind,report){
     }else{
       form.append(note('This removes the '+kind+', its '+info.imports+' imported ZIP(s), all their rows and '+info.rules+' permission rule(s).'));
       if(info.public)form.append(note('Its public login showcase entry will be removed.'));
+      if(info.stockpiles)form.append(note(info.stockpiles+' shared stockpile target(s) will be deleted.'));
       if(info.logo)form.append(note('Its '+kind+' logo and any pending replacement will be deleted.'));
       if(info.links)form.append(note(kind==='society'?info.links+' linked business(es) will remain without a society.':
         'The ownership and society links will be cleared.'));
@@ -480,7 +481,7 @@ function directory(kind){
   if(grid.children.length)top.append(grid);
   else if(!host)top.append(note('No '+current+' are available yet.'));
 }
-function reportPage(kind,prefer){
+function reportPage(kind,prefer,tab){
   state.entities=state.allEntities.filter(e=>e.entity_kind===kind);
   directory(kind);
   $('entity').replaceChildren();
@@ -497,14 +498,17 @@ function reportPage(kind,prefer){
     option($('entity'),i,e.entity);
     if(e.entity===prefer)$('entity').value=i;
   });
-  state.tab='Overview';
+  state.tab=kind==='society'&&tab==='stockpiles'?'Stockpiles':'Overview';
   for(const tab of $('tabs').children){
-    const societyOnly=['Population & economy','Workforce & needs','Healthcare','Resources'];
+    const societyOnly=['Population & economy','Workforce & needs','Healthcare','Resources','Stockpiles'];
     tab.hidden=kind==='business'?societyOnly.includes(tab.textContent):tab.textContent==='Medical sales';
   }
   show('reports',true);
   show('rangePanel',state.entities.length>0);
-  load();
+  load().then(()=>{
+    if(state.tab==='Stockpiles'&&tab==='stockpiles'&&!$('analysis').classList.contains('hidden'))
+      $('tabs').scrollIntoView({block:'start'});
+  });
 }
 async function showcaseSettings(id){
   const box=$('showcaseChoices');
@@ -1269,7 +1273,7 @@ async function refresh(name,kind){
   $('mini').replaceChildren(photo(session.user.username,profiles.avatar&&picture('avatar')));
   if(directoryKind){
     $('directory').hidden=false;
-    reportPage(directoryKind,kind===directoryKind?name:preferred);
+    reportPage(directoryKind,kind===directoryKind?name:preferred,new URLSearchParams(query).get('tab'));
   }
   else if(current==='dashboard')dashboard();
   else if(current==='user')account();
