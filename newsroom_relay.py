@@ -52,7 +52,8 @@ def discord(token, path, method="GET"):
 def local(payload):
     result = subprocess.run(["docker", "compose", "exec", "-T", "seed", "python", "ssm_newsroom.py"],
                             cwd=ROOT, input=json.dumps(payload).encode(), capture_output=True,
-                            check=True, timeout=900)
+                            check=True, timeout=900,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return json.loads(result.stdout)
 
 

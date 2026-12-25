@@ -8,6 +8,13 @@ import ssm_newsroom
 
 
 class EditorialTests(unittest.TestCase):
+    @patch("editorial_worker.subprocess.CREATE_NO_WINDOW", 0x08000000, create=True)
+    @patch("editorial_worker.subprocess.run")
+    def test_headless_docker_poll(self, run):
+        run.return_value.stdout = b"null"
+        self.assertIsNone(worker.exchange({"action": "next"}))
+        self.assertEqual(run.call_args.kwargs["creationflags"], 0x08000000)
+
     def setUp(self):
         db = self.db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

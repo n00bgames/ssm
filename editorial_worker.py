@@ -116,7 +116,8 @@ def generate(job):
 def exchange(request):
     result = subprocess.run(["docker", "compose", "exec", "-T", "seed", "python", "ssm_editorial.py"],
                             input=json.dumps(request).encode(), cwd=ROOT, capture_output=True,
-                            timeout=75, check=True)
+                            timeout=75, check=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return json.loads(result.stdout)
 
 
