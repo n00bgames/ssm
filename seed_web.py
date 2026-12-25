@@ -17,6 +17,7 @@ import ssm_update
 import ssm_deploy
 import ssm_profiles as profiles
 import ssm_delete
+import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
@@ -157,7 +158,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 self.js({"error": "Unable to process the request."}, 500)
 
         def read_api(self, db, user, path, p):
-            if path in ("/sections.js", "/sections.css", "/charts.js"):
+            if path in ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js"):
                 mime = "text/javascript" if path.endswith(".js") else "text/css"
                 return self.send((ROOT / path[1:]).read_bytes(), mime + "; charset=utf-8")
             if path == "/api/profiles":
@@ -172,6 +173,13 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 rights = auth.permissions(db, user)
                 return self.js([item for item in entities(db) if user["role"] == "host" or
                                 "reports.view" in rights.get((item["entity"], item["entity_kind"]), set())])
+            if path == "/api/healthcare":
+                with db:
+                    db.execute("BEGIN")
+                    data = ssm_healthcare.summary(db, user, p["entity"], p["kind"],
+                        int(p["start"]) if p.get("start") else None,
+                        int(p["end"]) if p.get("end") else None)
+                return self.js(data)
             if path == "/api/chart-transactions":
                 # Permissions, totals and page rows must share a single database snapshot.
                 with db:
