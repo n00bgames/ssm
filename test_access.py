@@ -95,6 +95,21 @@ class AccessTests(unittest.TestCase):
         self.assertFalse(self.request(path, self.host)['items'])
         self.assertEqual(self.request(path+'?archive=1', self.host)['items'][0]['body'], 'private')
 
+    def test_editorial_is_private(self):
+        self.create()
+        path = "/api/admin/editorial"
+        memo = {"staff":"mara", "note":"Track the copper."}
+        self.request(path, status=401)
+        self.request(path, self.user, status=403)
+        self.request(path, self.user, memo, 403)
+        self.request("/demo"+path, self.host, status=403)
+        self.request(path+"/proof", self.user, status=403)
+        self.request("/demo"+path+"/proof", self.host, status=403)
+        self.request(path, self.host, memo)
+        team = self.request(path, self.host)["staff"]
+        self.assertEqual(next(p["note"] for p in team if p["id"]=="mara"), memo["note"])
+        self.request(path, self.host, {"decision":"publish", "id":1}, 400)
+
     def test_crafting_access_and_demo_isolation(self):
         self.create()
         self.request("/api/crafting", status=401)

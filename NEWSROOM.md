@@ -48,6 +48,24 @@ On Linux substitute `python3` for `python`. Sign in as Host and open **Newsroom 
 
 Run `python -I -B newsroom_relay.py` without the flag to poll every 90 seconds. Use only one relay per set of channels. It reads up to ten new messages per channel per pass and resumes using SQLite checkpoints. To start automatically, use Task Scheduler on Windows (At log on, absolute Python and script paths, arguments `-I -B "PATH_TO_CHECKOUT\newsroom_relay.py"`, no execution time limit) or your Linux service manager. Stop the process or disable its task to pause intake. Restart after updating the host script.
 
+## Local reporters and editor
+
+The optional host worker uses local Ollama and its installed `dolphin-mistral:latest` model. It runs one assignment at a time with separate reporter and editor calls. No external API key is needed. Keep Ollama on loopback, use a local model, and run the worker only on a trusted host. The worker reads private sources and runs the model on the CPU. It requests no tools or external services.
+
+1. Install Ollama on the Docker host, start it, and install the model with `ollama pull dolphin-mistral`. Check `ollama list`.
+2. In the checkout run `python -I -B editorial_worker.py` to process the existing queue once. Use `python3` on Linux. To keep checking every three minutes, run `python -I -B editorial_worker.py --watch` in a single background process. You can use a separate sign-in task like the relay above. Restart this worker after changing its code.
+3. Visit **Newsroom → Editorial desk** and refresh. Each unarchived submission with text or scanned pages is eligible, except press photos. The worker also covers datafeed ideas. Each distinct evidence snapshot produces one private draft. Source edits or changed metrics can produce follow-ups. Identical inputs are skipped. Archiving stops unprocessed assignments and retains existing drafts.
+4. Open **Staff & memory** to see each beat and save continuing guidance. The database retains stories, editorial decisions and notes. The worker uses up to four recent stories per reporter and four across all beats for the editor. Memory is context for writing, never evidence or training data. Use **Inbox** for original scans.
+5. Compare the draft with its evidence. The editor can recommend, hold or pass over a story. Local checks flag some unsupported claims. Models and scans can still be wrong. The Host can select, hold, reject or reopen a story. Nothing here publishes an article. Selection and notes persist in SQLite and its backups.
+
+If the queue appears idle, verify the local Ollama service and model, run the one-shot command in a terminal, and check Docker access. An incomplete model response can leave a manual review notice in the queue.
+
+## Make a newspaper proof
+
+Open **Forge Neo · Art direction** under a story. Choose a starting preset for DreamShaper XL Turbo or Juggernaut XL Ragnarok. Adapt the scene, then copy the prompts into your image tool and use the displayed sampler, schedule, dimensions, steps, CFG and seed. The presets are suggestions. Models and generated artwork stay on your machine. Do not put private material into third-party tools.
+
+Use **Select for paper** and open **Press preview**. Until there are selections, the preview displays recommendations as a sample. Choose an illustration or screenshot per story, check rights and credits, and use **Make lead** to put a story first. Click the masthead, headlines, bylines, captions and body copy to edit them. Print or save to PDF before navigating away. These layout changes and images live in the current browser view. The editing tools are hidden in print. The original private drafts remain unchanged.
+
 ## Editorial workflow and limits
 
 - The inbox accepts text, PNG, JPEG and WebP. Each message supports up to ten images, 16 MiB and 24 megapixels apiece, and 48 MiB combined after processing. Only Discord-hosted attachments are downloaded. External article URLs are not crawled.

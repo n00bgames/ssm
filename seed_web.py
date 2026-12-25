@@ -25,6 +25,7 @@ import ssm_profiles as profiles
 import ssm_scan
 import ssm_newsroom
 import ssm_pitches
+import ssm_editorial
 import ssm_delete
 import ssm_healthcare
 from ssm_showcase import Showcase
@@ -50,6 +51,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         ssm_deploy.initialize(db)
         profiles.initialize(db)
         ssm_newsroom.initialize(db)
+        ssm_editorial.initialize(db)
     limiter = auth.LoginLimiter()
     backup_limiter = auth.LoginLimiter()
     showcase = Showcase()
@@ -283,6 +285,10 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 return self.send(buf.getvalue(), "text/csv; charset=utf-8",
                                  extra={"Content-Disposition": f'attachment; filename="{table}.csv"'})
             auth.host_only(user)
+            if path == "/api/admin/editorial":
+                return self.js(ssm_editorial.desk(db, int(p.get("offset", 0))))
+            if path == "/api/admin/editorial/proof":
+                return self.js(ssm_editorial.proof(db))
             if path == "/api/admin/newsroom":
                 archive = p.get("archive") == "1"
                 result = ssm_newsroom.inbox(db, archive, int(p.get("before", 2**63-1)))
@@ -352,6 +358,16 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 auth.change_password(db, user, self.json_body())
                 return self.js({"ok": True}, extra=self.cookie(""))
             auth.host_only(user)
+            if path == "/api/admin/editorial":
+                data = self.json_body()
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    auth.host_only(fresh)
+                    result = ssm_editorial.update(db, data)
+                return self.js(result)
             if path == "/api/admin/newsroom":
                 data = self.json_body()
                 if type(data["archive"]) is not bool:
