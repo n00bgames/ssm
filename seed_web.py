@@ -10,7 +10,7 @@ import sqlite3
 from urllib.parse import parse_qs, urlparse
 import zipfile
 
-from seed_analytics import connect, entities, import_zip, stats, browse, cols, chart_transactions
+from seed_analytics import connect, entities, import_zip, stats, browse, history_columns, chart_transactions
 from seed_native import native_path
 import ssm_auth as auth
 import ssm_update
@@ -182,30 +182,29 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         int(p["start"]) if p.get("start") else None,
                         int(p["end"]) if p.get("end") else None)
                 return self.js(data)
-            if path == "/api/chart-transactions":
-                # Permissions, totals and page rows must share a single database snapshot.
+            if path in ("/api/chart-transactions", "/api/analytics", "/api/rows", "/api/export"):
+                # Resolve report and field permissions in the same snapshot as the data.
                 with db:
                     db.execute("BEGIN")
-                    name, kind = auth.require(db, user, "reports.view", p["entity"], p["kind"])
-                    result = chart_transactions(db, name, kind, int(p["day"]), p["metric"],
-                                                int(p.get("offset", 0)))
-                return self.js(result)
-            if path in ("/api/analytics", "/api/rows", "/api/export"):
-                name, kind = auth.require(db, user, "reports.view", p["entity"], p["kind"])
-                start = int(p["start"]) if p.get("start") else None
-                end = int(p["end"]) if p.get("end") else None
-                if path == "/api/analytics":
-                    return self.js(stats(db, name, kind, start, end))
-                table = p["table"]
-                rows = browse(db, name, kind, table, start, end, p.get("q", ""),
-                              1000000 if path == "/api/export" else int(p.get("limit", 200)),
-                              int(p.get("offset", 0)))
-                if path == "/api/rows":
-                    return self.js(rows)
+                    name, kind, parties = auth.report_access(db, user, p["entity"], p["kind"])
+                    start = int(p["start"]) if p.get("start") else None
+                    end = int(p["end"]) if p.get("end") else None
+                    if path == "/api/chart-transactions":
+                        result = chart_transactions(db, name, kind, int(p["day"]), p["metric"],
+                                                    int(p.get("offset", 0)), parties=parties)
+                    elif path == "/api/analytics":
+                        result = stats(db, name, kind, start, end, parties=parties)
+                    else:
+                        table = p["table"]
+                        result = browse(db, name, kind, table, start, end, p.get("q", ""),
+                                        1000000 if path == "/api/export" else int(p.get("limit", 200)),
+                                        int(p.get("offset", 0)), parties=parties)
+                if path != "/api/export":
+                    return self.js(result)
                 buf = io.StringIO()
-                writer = csv.DictWriter(buf, fieldnames=[c for c, _ in cols(table)])
+                writer = csv.DictWriter(buf, fieldnames=[c for c, _ in history_columns(table, parties)])
                 writer.writeheader()
-                writer.writerows(rows)
+                writer.writerows(result)
                 return self.send(buf.getvalue(), "text/csv; charset=utf-8",
                                  extra={"Content-Disposition": f'attachment; filename="{table}.csv"'})
             auth.host_only(user)
