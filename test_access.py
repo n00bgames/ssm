@@ -1,6 +1,7 @@
 """Black-box access checks with temporary accounts and synthetic reports."""
 from contextlib import closing
 import base64
+import csv
 from http.client import HTTPConnection
 import json
 from pathlib import Path
@@ -478,6 +479,74 @@ class AccessTests(unittest.TestCase):
             self.assertFalse(self.request(url, self.host)["available"])
             self.request(url, self.host, {"target": "b"*40}, 400)
 
+    def test_transaction_permissions_follow_entity_role_and_account(self):
+        self.create()
+        role, person = "role:citizen", f"user:{self.uid}"
+        sender, recipient = "transactions.sender", "transactions.recipient"
+        self.rule(role, "business", {sender: "allow", recipient: "allow"})
+        self.assertEqual(self.request("/api/profiles", self.user)["businesses"], [])
+        self.assertEqual(self.request("/api/entities", self.user), [])
+        base = "?entity=Oak&kind=business"
+        raw = base + "&table=transactions"
+        point = base + "&day=100&metric=net"
+        for path in ("/api/analytics"+base, "/api/rows"+raw, "/api/export"+raw,
+                     "/api/chart-transactions"+point):
+            self.request(path, self.user, status=403)
+
+        self.request("/api/import?entity=Oak&kind=business&filename=next-day101.zip",
+                     self.host, later(101, 100))
+        self.rule(role, "society", {"reports.view": "allow"})
+        self.rule(role, "business", {"reports.view": "allow"})
+
+        def check(cookie, fields, kind="business"):
+            def get(url):
+                return self.request(url.replace("kind=business", "kind="+kind), cookie)
+            rows = get("/api/rows"+raw+"&sender=true&recipient=true")
+            chart = get("/api/chart-transactions"+point)["items"]
+            export = csv.DictReader(get("/api/export"+raw).decode().splitlines())
+            allowed = set(fields)
+            keys = {"sender", "recipient"}
+            self.assertEqual(set(export.fieldnames) & keys, allowed)
+            self.assertEqual(len(rows), 4 if kind == "business" else 2)
+            for row in [*rows, *chart, *export]:
+                self.assertEqual(row.keys() & keys, allowed)
+            for field, value in (("sender", "Buyer"), ("recipient", "Shop")):
+                self.assertEqual(chart[0].get(field), value if field in allowed else None)
+            empty = get("/api/export"+raw+"&start=999999").decode().splitlines()
+            self.assertEqual(len(empty), 1)
+            self.assertEqual(set(empty[0].split(",")) & keys, allowed)
+            data = get("/api/analytics"+base)["finance"]
+            expected = {0: set(), 1: {fields[0]+"s"} if fields else set(), 2: {"counterparties"}}
+            self.assertEqual(data.keys() & {"senders", "recipients", "counterparties"}, expected[len(fields)])
+            if kind == "business":
+                self.assertEqual((data["income"], data["expenditure"]), (13, 4))
+            for field, value in (("sender", "Buyer"), ("recipient", "Worker")):
+                if value == "Worker" and kind != "business":
+                    continue
+                matches = get("/api/rows"+raw+"&q="+value.lower())
+                csv_lines = get("/api/export"+raw+"&q="+value).decode().splitlines()
+                self.assertEqual(bool(matches), field in allowed)
+                self.assertEqual(len(csv_lines)-1, len(matches))
+                if field not in allowed:
+                    self.assertNotIn(value, json.dumps([data, rows, chart]))
+            return data
+
+        check(self.user, (), "society")
+        check(self.user, ("sender", "recipient"))
+        self.rule(person, "business", {recipient: "deny"})
+        self.assertEqual(check(self.user, ("sender",))["senders"], [
+            {"sender": "Buyer", "events": 3, "income": 13}])
+        self.rule(person, "business", {sender: "deny", recipient: "inherit"})
+        self.assertEqual(check(self.user, ("recipient",))["recipients"], [
+            {"recipient": "Worker", "events": 1, "expenditure": 4}])
+        self.rule(role, "business", {recipient: "deny"})
+        check(self.user, ())
+        check(self.host, ("sender", "recipient"))
+        self.rule(person, "business", {recipient: "allow"})
+        check(self.user, ("recipient",))
+        self.rule(person, "business", {"reports.view": "deny"})
+        self.request("/api/export"+raw, self.user, status=403)
+
     def test_chart_transactions_scope_and_reconciliation(self):
         self.create()
         base = "/api/chart-transactions?entity=Oak&kind=business&day=100&metric="
@@ -504,6 +573,9 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.request(next_day+"income", self.user)["count"], 0)
         wage = self.request(next_day+"expenditure", self.user)
         self.assertEqual(wage["expenditure"], 4)
+        self.assertNotIn("recipient", wage["items"][0])
+        self.rule("role:citizen", "business", {"transactions.recipient": "allow"})
+        wage = self.request(next_day+"expenditure", self.user)
         self.assertEqual(wage["items"][0]["recipient"], "Worker")
         self.rule("role:citizen", "business", {"reports.view": "deny"})
         self.request(next_day+"income", self.user, status=403)

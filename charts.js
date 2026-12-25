@@ -31,13 +31,20 @@ function pointHeading(point,previous,key){
   return heading;
 }
 
+function paymentParties(item,full){
+  const fields=['sender','recipient'].filter(key=>Object.hasOwn(item,key));
+  const value=key=>item[key]?.trim()||'—';
+  if(!full&&fields.length===2)return value('sender')+' → '+value('recipient');
+  return fields.map(key=>(key==='sender'?'Sender':'Recipient')+' · '+value(key)).join('   /   ');
+}
+
 function paymentLine(item,full){
   const incoming=item.direction==='in';
-  const party=incoming?item.sender:item.recipient;
+  const parties=paymentParties(item,full);
   const commodity=item.resource&&[item.resource_amount==null?'':fmt(item.resource_amount)+' × ',item.resource].join('');
   const row=el('div',undefined,'paymentLine'), desc=el('div');
-  const label=[item.category,party&&(incoming?'from ':'to ')+party].filter(Boolean).join(' · ');
-  desc.append(el('span',label||(incoming?'Payment received':'Payment sent')));
+  desc.append(el('span',item.category||(incoming?'Payment received':'Payment sent')));
+  if(parties)desc.append(el('span',parties));
   const meta=[commodity];
   if(full)meta.push('Sim hour '+item.sim_hour,item.status);
   if(meta.some(Boolean))desc.append(el('small',meta.filter(Boolean).join(' · ')));
@@ -152,8 +159,11 @@ function inspectChart(frame,canvas,rows,key,report,detail){
       try{
         const data=await transactionPage(report,point,key,0,signal);
         if(signal.aborted||!canvas.isConnected)return;
-        if(cache.size>=32)cache.delete(cache.keys().next().value);
-        cache.set(i,data);
+        // A later hover must recheck access before showing names again.
+        if(!data.items.some(item=>'sender' in item||'recipient' in item)){
+          if(cache.size>=32)cache.delete(cache.keys().next().value);
+          cache.set(i,data);
+        }
         display(data);
       }catch(e){
         if(!signal.aborted)details.replaceChildren(el('small',e.message,'bad'));

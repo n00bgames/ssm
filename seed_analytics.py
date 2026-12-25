@@ -165,7 +165,7 @@ def entities(db):
     return records(db,"SELECT entity,entity_kind,COUNT(*) reports,MIN(start_hour) first_hour,MAX(end_hour) last_hour FROM reports GROUP BY entity,entity_kind ORDER BY entity")
 def coverage(db,entity,kind):
     return records(db,"SELECT id,report_kind,filename,start_hour,end_hour,end_day,imported_at,hash FROM reports WHERE entity=? AND entity_kind=? ORDER BY start_hour,end_hour",(entity,kind))
-def stats(db,entity,kind,start=None,end=None):
+def stats(db,entity,kind,start=None,end=None,*,parties=()):
     clauses=["entity=?","entity_kind=?"]; p=[entity,kind]
     if start is not None:clauses.append("sim_hour>=?");p.append(start)
     if end is not None:clauses.append("sim_hour<=?");p.append(end)
@@ -180,7 +180,18 @@ def stats(db,entity,kind,start=None,end=None):
     finance["opening_balance"]=first[0]["closing_balance"]-first[0]["money_in"]+first[0]["money_out"] if first else None
     finance["by_category"]=q("SELECT category,COUNT(*) events,SUM(CASE WHEN direction='in' THEN amount ELSE 0 END) income,SUM(CASE WHEN direction='out' THEN amount ELSE 0 END) expenditure,SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) net FROM transactions WHERE {w} GROUP BY category ORDER BY income+expenditure DESC")
     finance["by_tau"]=q("SELECT sim_day,COUNT(*) events,SUM(CASE WHEN direction='in' THEN amount ELSE 0 END) income,SUM(CASE WHEN direction='out' THEN amount ELSE 0 END) expenditure,SUM(CASE WHEN direction='in' THEN amount ELSE -amount END) net FROM transactions WHERE {w} GROUP BY sim_day ORDER BY sim_day")
-    finance["counterparties"]=q("SELECT CASE WHEN direction='in' THEN sender ELSE recipient END counterparty,COUNT(*) events,SUM(CASE WHEN direction='in' THEN amount ELSE 0 END) income,SUM(CASE WHEN direction='out' THEN amount ELSE 0 END) expenditure FROM transactions WHERE {w} GROUP BY counterparty ORDER BY income+expenditure DESC")
+    # Never group by a hidden party, even if its name would be removed later.
+    if "sender" in parties and "recipient" in parties:
+        finance["counterparties"]=q("""SELECT CASE WHEN direction='in' THEN sender ELSE recipient END counterparty,
+            COUNT(*) events,SUM(CASE WHEN direction='in' THEN amount ELSE 0 END) income,
+            SUM(CASE WHEN direction='out' THEN amount ELSE 0 END) expenditure FROM transactions
+            WHERE {w} GROUP BY counterparty ORDER BY income+expenditure DESC""")
+    elif "sender" in parties:
+        finance["senders"]=q("""SELECT sender,COUNT(*) events,SUM(amount) income FROM transactions
+            WHERE {w} AND direction='in' GROUP BY sender ORDER BY income DESC""")
+    elif "recipient" in parties:
+        finance["recipients"]=q("""SELECT recipient,COUNT(*) events,SUM(amount) expenditure FROM transactions
+            WHERE {w} AND direction='out' GROUP BY recipient ORDER BY expenditure DESC""")
     finance["resource_trades"]=q("SELECT resource,direction,COUNT(*) events,SUM(amount) total_value,SUM(resource_amount) quantity,CASE WHEN SUM(resource_amount)>0 AND COUNT(resource_amount)=COUNT(*) THEN SUM(amount)*1.0/SUM(resource_amount) END weighted_unit_value FROM transactions WHERE {w} AND resource!='' GROUP BY resource,direction ORDER BY total_value DESC")
     finance["balance_by_tau"]=q("SELECT sim_day,sim_hour,closing_balance FROM (SELECT sim_day,sim_hour,closing_balance,ROW_NUMBER() OVER(PARTITION BY sim_day ORDER BY sim_hour DESC) n FROM balance WHERE {w}) WHERE n=1 ORDER BY sim_day")
     finance["resource_prices_by_tau"]=q("SELECT sim_day,resource,direction,COUNT(*) events,SUM(amount) total_value,SUM(resource_amount) quantity,CASE WHEN SUM(resource_amount)>0 AND COUNT(resource_amount)=COUNT(*) THEN SUM(amount)*1.0/SUM(resource_amount) END weighted_unit_value FROM transactions WHERE {w} AND resource!='' GROUP BY sim_day,resource,direction ORDER BY sim_day,resource,direction")
@@ -209,7 +220,14 @@ def stats(db,entity,kind,start=None,end=None):
         "resource_flows":resources,"resource_flow_summary":flow_summary,"stock_latest":stock}}
 
 
-def chart_transactions(db, entity, kind, day, metric, offset=0):
+def history_columns(table, parties):
+    """Use the same projection for search, displayed records and CSV headers."""
+    if table not in SCHEMA or table == "categories":
+        raise ValueError("Unknown history table")
+    return [(c, k) for c, k in cols(table) if c not in ("sender", "recipient") or c in parties]
+
+
+def chart_transactions(db, entity, kind, day, metric, offset=0, *, parties=()):
     """Page through the same reconciled transactions used for a daily finance point."""
     if metric not in ("income", "expenditure", "net", "events", "closing_balance"):
         raise ValueError("Unknown finance metric.")
@@ -226,20 +244,20 @@ def chart_transactions(db, entity, kind, day, metric, offset=0):
         SUM(CASE WHEN direction='out' THEN amount ELSE 0 END)
         FROM transactions WHERE {where}""", params).fetchone()
     # Stable tie breaks retain distinct occurrences of identical payments across pages.
-    items = records(db, f"""SELECT sim_hour,direction,amount,category,sender,recipient,
-        resource,resource_amount,status FROM transactions WHERE {where}
+    fields = [c for c, _ in history_columns("transactions", parties) if c != "sim_day"]
+    items = records(db, f"""SELECT {','.join(fields)} FROM transactions WHERE {where}
         ORDER BY amount DESC,sim_hour,report_id,ordinal LIMIT 25 OFFSET ?""", (*params, offset))
     return {"count": count, "income": income or 0, "expenditure": expense or 0, "items": items}
 
 
-def browse(db,entity,kind,table,start=None,end=None,query="",limit=200,offset=0):
-    if table not in SCHEMA or table=="categories":raise ValueError("Unknown history table")
-    fields=[c for c,k in cols(table)]
+def browse(db,entity,kind,table,start=None,end=None,query="",limit=200,offset=0,*,parties=()):
+    columns=history_columns(table, parties)
+    fields=[c for c,k in columns]
     clauses=["entity=?","entity_kind=?"]; p=[entity,kind]
     if start is not None:clauses.append("sim_hour>=?");p.append(start)
     if end is not None:clauses.append("sim_hour<=?");p.append(end)
     if query:
-        searchable=[c for c,k in cols(table) if k=="T"]
+        searchable=[c for c,k in columns if k=="T"]
         if searchable:
             clauses.append("("+" OR ".join(f'instr(lower("{c}"),lower(?))>0' for c in searchable)+")")
             p.extend([query]*len(searchable))
@@ -260,6 +278,6 @@ def main():
     with connect(args.db) as db:
         if args.command=="import":result=import_zip(db,args.file.read_bytes(),args.file.name,args.entity,args.kind,args.end_day)
         elif args.command=="entities":result=entities(db)
-        else:result=stats(db,args.entity,args.kind,args.start,args.end)
+        else:result=stats(db,args.entity,args.kind,args.start,args.end,parties=("sender","recipient"))
     print(json.dumps(result,indent=2))
 if __name__=="__main__":main()

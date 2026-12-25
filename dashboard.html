@@ -172,6 +172,7 @@ a{color:var(--sun);text-underline-offset:3px}
     </section>
     <section>
       <h3>Report permissions</h3>
+      <p class="muted">Sender and recipient each require View reports. These settings apply to charts, finance summaries, transaction searches and CSV downloads.</p>
       <form id="permissionForm" method="post">
         <label>Role or person<select id="subject"></select></label>
         <label>Entity type<select id="targetKind"><option value="society">Society</option><option value="business">Business</option></select></label>
@@ -418,12 +419,15 @@ function table(rows,action){
         cell.append(action(item));
         tr.append(cell);
       }
-      for(const {key,cls} of columns)tr.append(el('td',fmt(item[key]),cls));
+      for(const {key,cls} of columns){
+        const value=key==='sender'||key==='recipient'||key==='counterparty'?item[key]?.trim()||'—':fmt(item[key]);
+        tr.append(el('td',value,cls));
+      }
       body.append(tr);
     }
   }
   for(const {key,cls} of columns){
-    const th=el('th',key.replaceAll('_',' '),cls);
+    const th=el('th',key==='sender'||key==='recipient'?labelFor(key):key.replaceAll('_',' '),cls);
     th.onclick=()=>{
       direction*=-1;
       draw([...rows].sort((a,b)=>direction*(typeof a[key]==='number'&&typeof b[key]==='number'
@@ -440,7 +444,26 @@ function table(rows,action){
 function cards(items){let c=el('div',undefined,'cards');for(let [name,value,sub] of items){let x=el('div',undefined,'metric');let tone='';if(value!=null&&value!==0){if(name==='Income')tone='good';if(name==='Expenditure')tone='bad';if(name==='Net cash flow'||name==='Net flow')tone=value<0?'bad':'good'}x.append(el('small',name),el('strong',fmt(value),tone),el('small',sub||''));c.append(x)}return c}
 function render(){let d=state.data,f=d.finance,s=d.society,target=$('content');target.replaceChildren();for(let b of $('tabs').children)b.classList.toggle('active',b.textContent===state.tab);let balance=f.latest_balance[0]?.closing_balance;let hasFinance=d.coverage.some(r=>r.report_kind==='finance');if(!hasFinance&&['Overview','Finances'].includes(state.tab))target.append(panel('Finance coverage',el('p','No finance exports for this entity. Finance totals below are empty, not measured zero.','muted')));
 if(state.tab==='Overview'){target.append(cards([['Latest balance',balance,'Last observed snapshot'],['Income',f.income],['Expenditure',f.expenditure],['Net cash flow',f.net],['Transactions',f.transactions],['Population',s.series.at(-1)?.PopulationCount]]));target.append(metricChart(f.by_tau,['net','income','expenditure','events'],'Financial flow by tau'));if(s.series.length)target.append(metricChart(s.series,Object.keys(s.metric_changes),'Society metric history'));target.append(panel('Report coverage',table(d.coverage.map(({hash,...r})=>r))))}
-if(state.tab==='Finances'){target.append(cards([['Opening balance',f.opening_balance],['Closing balance',balance],['Income',f.income],['Expenditure',f.expenditure],['Net flow',f.net],['Active taus',f.active_taus]]),metricChart(f.by_tau,['income','expenditure','net','events'],'Cash flow history'),metricChart(f.balance_by_tau,['closing_balance'],'Last observed balance per tau'));for(let [title,key] of [['Categories','by_category'],['Cash flow per tau','by_tau'],['Counterparties','counterparties'],['Resource transactions & weighted unit value','resource_trades'],['Unit values by tau and resource','resource_prices_by_tau'],['Transaction status','status']])target.append(panel(title,table(f[key])))}
+if(state.tab==='Finances'){
+  target.append(cards([['Opening balance',f.opening_balance],['Closing balance',balance],['Income',f.income],
+    ['Expenditure',f.expenditure],['Net flow',f.net],['Active taus',f.active_taus]]));
+  const transactions=el('button','View transactions');
+  transactions.onclick=()=>{
+    state.tab='Raw data';
+    state.rawTable='transactions';
+    state.rawQuery='';
+    state.offset=0;
+    render();
+  };
+  target.append(transactions,metricChart(f.by_tau,['income','expenditure','net','events'],'Cash flow history'),
+    metricChart(f.balance_by_tau,['closing_balance'],'Last observed balance per tau'));
+  for(const [title,key] of [['Categories','by_category'],['Cash flow per tau','by_tau'],
+    ['Counterparties','counterparties'],['Income by sender','senders'],['Expenditure by recipient','recipients'],
+    ['Resource transactions & weighted unit value','resource_trades'],['Unit values by tau and resource','resource_prices_by_tau'],
+    ['Transaction status','status']]){
+    if(f[key])target.append(panel(title,table(f[key])));
+  }
+}
 if(state.tab==='Population & economy'){if(!s.series.length)target.append(panel('Society statistics',el('p','No society statistics imported.')));else{target.append(metricChart(s.series,Object.keys(s.metric_changes),'Metric history'));target.append(panel('Period changes',table(Object.entries(s.metric_changes).map(([metric,v])=>({metric,...v})))),panel('Population events',table(s.population_events)),panel('Deaths',table(s.deaths)),panel('Latest wealth distribution',table(s.wealth_latest)))}}
 if(state.tab==='Workforce & needs'){for(let [title,key] of [['Latest skills','skills_latest'],['Latest needs','needs_latest'],['Latest mood contributions','mood_latest']])target.append(panel(title,table(s[key])))}
 if(state.tab==='Healthcare'||state.tab==='Medical sales')renderHealthcare(target,d,state.appliedRange);
@@ -455,7 +478,7 @@ if(state.tab==='Raw data')raw(target)
 function raw(target){let p=el('section',undefined,'panel'),row=el('div',undefined,'row'),select=el('select'),search=el('input'),prev=el('button','Previous'),next=el('button','Next'),download=el('button','Export CSV'),slot=el('div'),status=el('p','','muted');Object.entries(fields).forEach(([k,v])=>{let opt=el('option',v);opt.value=k;select.append(opt)});select.value=state.rawTable||'transactions';search.placeholder='Filter text columns';search.value=state.rawQuery||'';row.append(select,search,prev,next,download);p.append(el('h2','Historical records'),row,status,slot);target.append(p);async function read(){state.rawTable=select.value;state.rawQuery=search.value;try{let a=await api('/api/rows?'+params({table:select.value,q:search.value,offset:state.offset,limit:200}));slot.replaceChildren(table(a));status.textContent=a.length?'Rows '+(state.offset+1)+'–'+(state.offset+a.length)+' (200 per page)':'No records';prev.disabled=state.offset===0;next.disabled=a.length<200}catch(e){status.textContent=e.message}}select.onchange=()=>{state.offset=0;read()};search.onchange=()=>{state.offset=0;read()};prev.onclick=()=>{state.offset=Math.max(0,state.offset-200);read()};next.onclick=()=>{state.offset+=200;read()};download.onclick=()=>location.href='/api/export?'+params({table:select.value,q:search.value});read()}
 async function load(){const request=++state.request;show('analysis',false);if(!state.entities.length){$('empty').textContent=session.user.role==='host'?'Import a report to begin exploring your history.':'No reports available to view. Contact the host for access.';$('empty').classList.remove('hidden');$('analysis').classList.add('hidden');return}if($('start').value&&$('end').value&&Number($('start').value)>Number($('end').value)){ $('problem').textContent='From day must not exceed through day.';return}try{$('problem').textContent='';const query=params().toString();const result=await api('/api/analytics?'+query);if(request!==state.request)return;state.data=result;state.appliedRange=query;state.offset=0;$('empty').classList.add('hidden');$('analysis').classList.remove('hidden');render()}catch(e){if(request!==state.request)return;$('analysis').classList.add('hidden');problem(e)}}
 for(let t of tabs){let b=el('button',t);b.onclick=()=>{state.tab=t;render()};$('tabs').append(b)}
-$('entity').onchange=load;$('apply').onclick=load;$('reset').onclick=()=>{$('start').value='';$('end').value='';load()};
+$('entity').onchange=()=>{state.rawQuery='';load()};$('apply').onclick=load;$('reset').onclick=()=>{$('start').value='';$('end').value='';load()};
 $('import').onclick=async()=>{let fs=[...$('files').files];const {entity:name,kind}=session.user.role==='host'?{entity:$('entityName').value.trim(),kind:$('kind').value}:session.postTargets[Number($('postTarget').value)];if(!name||!fs.length){$('notice').textContent='Enter the entity name and select one or more files.';return}$('import').disabled=true;let results=[];for(let f of fs){try{let r=await api('/api/import?'+new URLSearchParams({entity:name,kind,filename:f.name}),{method:'POST',body:f});results.push(f.name+': '+r.status+(r.warnings?.length?' — '+r.warnings.join('; '):''))}catch(e){results.push(f.name+': '+e.message)}$('notice').textContent=results.join('\n')}$('import').disabled=false;refresh(name,kind).catch(problem)};
 const localHost=['127.0.0.1','localhost','[::1]'].includes(location.hostname);
 

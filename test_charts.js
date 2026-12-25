@@ -7,6 +7,15 @@ const context=vm.createContext({});
 vm.runInContext(fs.readFileSync(__dirname+'/charts.js','utf8'),context);
 const ticks=(...args)=>Array.from(context.dayTicks(...args));
 
+test('chart labels distinguish missing names from fields excluded by permissions',()=>{
+  const format=context.paymentParties;
+  assert.equal(format({},true),'');
+  assert.equal(format({sender:'Buyer'},false),'Sender · Buyer');
+  assert.equal(format({recipient:'Worker'},true),'Recipient · Worker');
+  assert.equal(format({sender:' ',recipient:'Shop'},false),'— → Shop');
+  assert.equal(format({sender:'Buyer',recipient:''},true),'Sender · Buyer   /   Recipient · —');
+});
+
 test('show every tau, then every second or third as available width shrinks',()=>{
   const days=ticks(3711,3800,3100,25);
   assert.equal(days.length,90);

@@ -10,6 +10,8 @@ import time
 
 ROLES = ("leader", "parliament", "citizen", "guest")
 CAPABILITIES = {"reports.view": "View reports", "reports.post": "Post reports",
+                "transactions.sender": "View transaction sender",
+                "transactions.recipient": "View transaction recipient",
                 "business.logo": "Manage business logo",
                 "society.logo": "Manage society logo", "society.link": "List society for business assignment"}
 SESSION_SECONDS = 12 * 3600
@@ -236,7 +238,21 @@ def permissions(db, user):
             rights.add(row["capability"])
         else:
             rights.discard(row["capability"])
+    # A field grant by itself must not enable entity management or society assignment.
+    for rights in result.values():
+        if "reports.view" not in rights:
+            rights.difference_update(("transactions.sender", "transactions.recipient"))
     return result
+
+
+def report_access(db, user, entity, kind):
+    """Party grants only extend report access on this exact entity."""
+    target = scope(entity, kind)
+    rights = CAPABILITIES if user["role"] == "host" else permissions(db, user).get(target, ())
+    if "reports.view" not in rights:
+        raise AuthError()
+    parties = {field for field in ("sender", "recipient") if "transactions." + field in rights}
+    return target[0], target[1], parties
 
 
 def require(db, user, capability, entity, kind):
