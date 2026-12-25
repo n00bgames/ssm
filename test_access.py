@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import ssm_auth as auth
 import ssm_deploy as deploy
+import ssm_profiles as profiles
 from seed_analytics import connect, import_zip
 from seed_web import make_server
 from test_seed_analytics import STATISTICS, archive, finance, later
@@ -113,6 +114,39 @@ class AccessTests(unittest.TestCase):
             self.assertEqual(self.request(route, self.user, b"image"), [{"skill": "Brewing", "level": 8}])
             scan.assert_called_once_with("skills", b"image")
         self.assertEqual(self.request("/api/profiles", self.user), before)
+
+    def test_upgrade_cultivator_levels(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("CREATE TABLE cultivators(owner INTEGER, name TEXT, PRIMARY KEY(owner,name))")
+            db.execute("INSERT INTO cultivators VALUES(1,'Fern')")
+            profiles.initialize(db)
+            self.assertEqual(profiles.cultivator_levels(db, 1), {"Fern": None})
+            profiles.edit_cultivator(db, 1, {"previous": "Fern", "name": "Fern", "level": 8})
+            profiles.initialize(db)
+            self.assertEqual(profiles.cultivator_levels(db, 1), {"Fern": 8})
+
+    def test_cultivator_levels_shared_only_within_account(self):
+        self.create()
+        route = "/api/cultivators"
+        self.request(route, self.user, {"name": "Fern", "level": 0})
+        self.request(route, self.host, {"name": "Fern", "level": 9})
+        def levels():
+            return self.request("/api/profiles", self.user)["cultivatorLevels"]
+        self.assertEqual(levels(), {"Fern": 0})
+        for invalid in (True, -1, 3.5, "12", 2**53):
+            self.request(route, self.user, {"previous": "Fern", "name": "Bud", "level": invalid}, 400)
+        self.assertEqual(levels(), {"Fern": 0})
+        self.request("/api/seedlings", self.user, {"profile": {"name": "A"}, "cultivatorLevel": 1}, 400)
+        self.request("/api/seedlings", self.user, {"profile": {"name": "A", "cultivator": "fern"},
+                                                  "cultivatorLevel": 11})
+        self.request("/api/seedlings", self.user, {"profile": {"name": "B", "cultivator": "Fern"}})
+        self.request(route, self.user, {"previous": "Fern", "name": "Bud"})
+        self.assertEqual(levels(), {"Bud": 11})
+        people = self.request("/api/profiles", self.user)["seedlings"]
+        self.assertEqual([s["profile"]["cultivator"] for s in people], ["Bud", "Bud"])
+        self.request(route, self.user, {"previous": "Bud", "name": "Bud", "level": None})
+        self.assertEqual(levels(), {"Bud": None})
+        self.assertEqual(self.request("/api/profiles", self.host)["cultivatorLevels"], {"Fern": 9})
 
     def test_private_cultivators_and_assignments(self):
         self.create()
