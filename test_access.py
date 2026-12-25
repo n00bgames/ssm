@@ -77,6 +77,24 @@ class AccessTests(unittest.TestCase):
         self.assertTrue(self.request(f"/api/admin/image?id={rid}", self.host).startswith(b"\x89PNG"))
         self.request("/api/admin/images", self.host, {"id": rid, "decision": "approve"})
 
+    def test_newsroom_is_private(self):
+        self.create()
+        path = "/api/admin/newsroom"
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO newsroom VALUES(1,'news-tips','1','2','3','4','now','private',0)")
+            db.execute("INSERT INTO newsroom_pages VALUES(1,1,?,'words')", (b'picture',))
+        for url in (path, path + '/page?id=1'):
+            self.request(url, status=401)
+            self.request(url, self.user, status=403)
+            self.request('/demo'+url, self.host, status=403)
+        self.assertEqual(self.request(path+'/page?id=1', self.host), b'picture')
+        self.assertEqual(self.request(path, self.host)['items'][0]['pages'][0]['transcript'], 'words')
+        change = {'id': 1, 'archive': True}
+        self.request(path, self.user, change, 403)
+        self.request(path, self.host, change)
+        self.assertFalse(self.request(path, self.host)['items'])
+        self.assertEqual(self.request(path+'?archive=1', self.host)['items'][0]['body'], 'private')
+
     def test_crafting_access_and_demo_isolation(self):
         self.create()
         self.request("/api/crafting", status=401)

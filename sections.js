@@ -994,10 +994,69 @@ function editSeedling(s,business,scheduleOnly=false,selectedEvent){
   dialog.scrollTop=0;
 }
 
+async function newsroomPage(id,archive,before=''){
+  const path='/api/admin/newsroom';
+  const data=await api(path+'?archive='+Number(archive)+(before?'&before='+before:''));
+  if(id!==routeId)return;
+  const page=$('newsroom');
+  const menu=row(el('h2','Newsroom'),link('Inbox','newsroom'),link('Archive','newsroom?archive=1'),
+    button('Refresh',()=>refresh()));
+  menu.querySelectorAll('a')[Number(archive)].setAttribute('aria-current','page');
+  page.replaceChildren(menu,note('Private sources · Host only. Check scanned text against the original pages before quoting.'));
+  if(data.ideas.length){
+    const leads=el('div',undefined,'wireLeads');
+    page.append(el('h3','From the SSM datafeed'),note('Drafts for review · Anonymous freight totals and selected local metrics. Refreshed from your reports.'),leads);
+    for(const idea of data.ideas){
+      const panel=el('details');
+      const copy=button('Copy draft',async()=>{
+        await navigator.clipboard.writeText(idea.title+'\n\n'+idea.body);
+        copy.textContent='Copied';
+      });
+      panel.append(el('summary',idea.title),el('p',idea.body,'wireText'),note(idea.evidence),copy);
+      leads.append(panel);
+    }
+  }
+  page.append(el('h3',archive?'Archived sources':'Source inbox'));
+  if(!data.items.length)page.append(note(archive?'No archived sources.':'No sources awaiting review.'));
+  const desks={'unn-newswire':'UNN Daily','news-tips':'News tip','press-photos':'Press photo',
+    'press-releases':'Press release','editorial-ideas':'Editorial idea'};
+  for(const item of data.items){
+    const card=el('article'), top=row(el('h3',desks[item.desk]),note(new Date(item.sent).toLocaleString()));
+    const source=el('a',item.forwarded?'View forward in Discord ↗':'View in Discord ↗');
+    source.href='https://discord.com/channels/'+item.guild+'/'+item.channel+'/'+item.message;
+    source.target='_blank';source.rel='noopener noreferrer';
+    top.append(source);
+    card.append(top);
+    if(item.body)card.append(el('p',item.body,'wireText'));
+    const pages=el('div',undefined,'wirePages');
+    item.pages.forEach((image,i)=>{
+      const figure=el('div'), open=el('a'), pic=el('img');
+      open.href=path+'/page?id='+image.id;
+      open.target='_blank';open.rel='noopener noreferrer';
+      pic.alt=desks[item.desk]+' · Image '+(i+1);
+      pic.src=open.href;pic.loading='lazy';
+      open.append(pic,el('span','Open image '+(i+1)+' of '+item.pages.length+' ↗'));
+      figure.append(open);
+      if(image.transcript){
+        const scan=el('details');
+        scan.append(el('summary','Scanned text'),el('p',image.transcript,'wireText'));
+        figure.append(scan);
+      }else if(item.desk!=='press-photos')figure.append(note('No text detected. Review the image directly.'));
+      pages.append(figure);
+    });
+    card.append(pages,button(archive?'Restore to inbox':'Archive source',async()=>{
+      await post(path,{id:item.id,archive:!archive});
+      if(id===routeId)await refresh();
+    }));
+    page.append(card);
+  }
+  if(data.more)page.append(link('Older sources →','newsroom?archive='+Number(archive)+'&before='+data.items.at(-1).id));
+}
+
 async function refresh(name,kind){
   const id=++routeId;
   const [hash,query]=location.hash.split('?');
-  const active=sections.find(a=>a.hash===hash)||sections[0];
+  const active=sections.find(a=>!a.hidden&&a.hash===hash)||sections[0];
   const target=new URLSearchParams(query).get('profile');
   const next=active.hash.slice(1), changed=next!==current||target!==null||!$('entityProfile').hidden;
   current=next;
@@ -1022,8 +1081,13 @@ async function refresh(name,kind){
   }
   const directoryKind={businesses:'business',societies:'society'}[current];
   document.title=active.textContent+' · SSM';
-  for(const key of ['dashboard','directory','settings','user','seedlings','entityProfile','crafting']){
+  for(const key of ['dashboard','directory','settings','user','seedlings','entityProfile','crafting','newsroom']){
     $(key).hidden=key!==current;
+  }
+  $('newsroom').replaceChildren();
+  if(current==='newsroom'&&host){
+    const params=new URLSearchParams(query);
+    return newsroomPage(id,params.get('archive')==='1',params.get('before'));
   }
   if(current==='crafting'){
     preferred=undefined;
@@ -1057,6 +1121,7 @@ async function start(){
   session=await api('/api/session');
   if(!session.user)return location.replace('/');
   host=session.user.role==='host';
+  $('sections').querySelector('a[href="#newsroom"]').hidden=!host||demoMode;
   $('signedIn').textContent=session.user.username+' · '+labelFor(session.user.role);
   show('accountBar',true);show('adminToggle',host);show('updateToggle',host);
   show('backupToggle',host);
