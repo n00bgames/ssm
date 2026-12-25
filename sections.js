@@ -402,6 +402,7 @@ function exportProfile(s){
 }
 function roster(){
   const page=$('seedlings'), grid=el('div',undefined,'directoryGrid');
+  const expanded=new Set([...page.querySelectorAll('.profileSchedule[open]')].map(d=>d.dataset.seedling));
   const input=el('input');input.type='file';input.accept='.json,application/json';
   input.onchange=async()=>{
     try{
@@ -440,14 +441,16 @@ function roster(){
       if(!p[key].length)continue;
       const details=el('details');
       details.append(el('summary',labelFor(key)+' · '+p[key].length));
-      for(const item of p[key]){
-        details.append(note(fields.map(f=>item[f]).filter(Boolean).join(' · ')));
-        if(item.priorities){
-          const list=el('ol');
-          for(const priority of item.priorities)list.append(el('li',priorityText(priority,profiles.scheduleNames)));
-          details.append(list);
-        }
-      }
+      if(key==='schedules'){
+        details.className='profileSchedule';
+        details.dataset.seedling=String(s.id);
+        details.open=expanded.has(String(s.id));
+        details.ontoggle=()=>{
+          if(!details.open||details.children.length>1)return;
+          details.append(scheduleWeekView(p.schedules,profiles.scheduleNames,
+            selected=>editSeedling(s,null,true,selected)));
+        };
+      }else for(const item of p[key])details.append(note(fields.map(f=>item[f]).filter(Boolean).join(' · ')));
       card.append(details);
     }
     if(p.notes)card.append(el('p',p.notes,'message'));
@@ -526,7 +529,7 @@ function toBase64(file){
     reader.readAsDataURL(file);
   });
 }
-function editSeedling(s,business,scheduleOnly=false){
+function editSeedling(s,business,scheduleOnly=false,selectedEvent){
   const dialog=$('editor'), form=el('form'), p=s?.profile||{}, profile=scheduleOnly?{...p}:{};
   const title=el('h2',scheduleOnly?p.name+' · Scheduler':s?'Edit Seedling':'New Seedling');
   title.id='editorTitle';
@@ -557,7 +560,7 @@ function editSeedling(s,business,scheduleOnly=false){
   if(scheduleOnly)form.replaceChildren(title);
   else form.append(basic);
   const groups=[];
-  const schedule=scheduleEditor(p.schedules||[],profiles.scheduleNames);
+  const schedule=scheduleEditor(p.schedules||[],profiles.scheduleNames,selectedEvent);
   for(const [key,keys] of Object.entries(groupFields)){
     if(key==='schedules'||scheduleOnly)continue;
     const entries=[...(p[key]||[])];

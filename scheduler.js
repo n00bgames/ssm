@@ -8,6 +8,8 @@ const scheduleWeek=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday
 function parseScheduleBlock(source){
   if(new TextEncoder().encode(source).length>128*1024)throw Error('Use a block up to 128 KiB.');
   let text=source.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
+  // Markdown copies sometimes add hard line breaks and escaped indentation.
+  text=text.replace(/\\[ \t]*\r?\n/g,'\n').replace(/^(?:[ \t]|&#x20;)+/gim,'');
   // A selection copied from the scheduler may stop at the closing array bracket.
   if(text.startsWith('{')&&text.endsWith(']'))text+='}';
   let block;
@@ -36,6 +38,7 @@ function priorityText(p,names){
   for(const [key,label] of Object.entries(schedulerFields)){
     if(key!=='activityTagId'&&p[key])parts.push(label+' · '+priorityName(key,p[key],names));
   }
+  if(parts.length===1&&p.activityTagId)parts.push('Anything');
   return parts.join(' / ');
 }
 
@@ -74,11 +77,39 @@ function scheduleSpan(item){
   return start>=0&&end<=24&&start<end?{start,end}:null;
 }
 
+// Keep the existing profile's day field. A comma-separated list describes a
+// single event, so its priorities never drift apart across repeated weekdays.
+function repeatDays(value){
+  if(value==='Daily'||value==='Every tau')return [...scheduleWeek];
+  const days=value.split(',').map(s=>s.trim());
+  if(!days.every(d=>scheduleWeek.includes(d)))return [];
+  return scheduleWeek.filter(d=>days.includes(d));
+}
+
+function repeatValue(days){
+  const ordered=scheduleWeek.filter(d=>days.includes(d));
+  return ordered.length===7?'Daily':ordered.join(', ');
+}
+
+function toggleRepeat(value,day){
+  const days=repeatDays(value);
+  if(day==='Daily')return 'Daily';
+  if(days.length===7)return day;
+  if(!days.includes(day))return repeatValue([...days,day]);
+  return days.length===1?day:repeatValue(days.filter(d=>d!==day));
+}
+
+function repeatLabel(value){
+  const days=repeatDays(value);
+  if(days.length===7)return 'Every tau';
+  return days.length>1?days.map(d=>d.slice(0,3)).join(', '):value;
+}
+
 function layoutDay(blocks,day){
   const slots=Array.from({length:24},()=>[]);
   const events=[];
   for(const block of blocks){
-    if(!['Daily',day].includes(block.day))continue;
+    if(!repeatDays(block.day).includes(day))continue;
     const span=scheduleSpan(block);
     if(!span)continue;
     const {start,end}=span;
@@ -102,10 +133,62 @@ function layoutDay(blocks,day){
   return events;
 }
 
-function scheduleEditor(entries,original){
+function scheduleWeekView(blocks,names,edit){
+  const view=el('div',undefined,'weeklyView'), scroll=el('div',undefined,'weekScroll');
+  const grid=el('div',undefined,'weekGrid'), times=el('div',undefined,'weekHours');
+  const caption=el('small','Select a block to view or edit its priorities. Repeated blocks share one event.');
+  scroll.setAttribute('role','region');
+  scroll.setAttribute('aria-label','Weekly schedule');
+  scroll.tabIndex=0;
+  grid.append(el('strong','Time','weekHead'));
+  for(const day of scheduleWeek)grid.append(el('strong',day,'weekHead'));
+  for(let h=0;h<24;h++)times.append(el('span',hourText(h)));
+  grid.append(times);
+  for(const day of scheduleWeek){
+    const column=el('div',undefined,'weekColumn');
+    for(const {block,start,end,lane,width} of layoutDay(blocks,day)){
+      const tile=button('',()=>edit({day,index:blocks.indexOf(block)}),'eventTile');
+      tile.dataset.color=block.color||'violet';
+      tile.style.top='calc('+start+' * var(--hour) + 2px)';
+      tile.style.height='calc('+(end-start)+' * var(--hour) - 4px)';
+      tile.style.left='calc('+100*lane/width+'% + 2px)';
+      tile.style.width='calc('+100/width+'% - 4px)';
+      const range=hourText(start)+' – '+hourText(end);
+      const label=[day,range,block.activity,block.location].filter(Boolean).join(' · ');
+      tile.setAttribute('aria-label',label);
+      tile.title=label;
+      tile.append(el('strong',block.activity));
+      if(end-start>=2)tile.append(el('small',range));
+      if(end-start>=3&&block.location)tile.append(el('small',block.location));
+      column.append(tile);
+    }
+    grid.append(column);
+  }
+  scroll.append(grid);
+  view.append(caption,scroll);
+  const summary=el('details',undefined,'eventList');
+  summary.append(el('summary','Event details and priorities'));
+  for(const item of blocks){
+    summary.append(el('strong',[item.activity,repeatLabel(item.day),item.start,item.end,item.location]
+      .filter(Boolean).join(' · ')));
+    if(item.priorities){
+      const list=el('ol');
+      for(const p of item.priorities)list.append(el('li',priorityText(p,names)));
+      summary.append(list);
+    }
+  }
+  if(blocks.some(b=>!scheduleSpan(b)||!repeatDays(b.day).length)){
+    view.append(note('Some entries have no matching weekday or hour. See event details below.'));
+    summary.open=true;
+  }
+  view.append(summary);
+  return view;
+}
+
+function scheduleEditor(entries,original,selected){
   const blocks=structuredClone(entries), edited={};
   const names={...original};
-  let day='Monday', active=null, pending=null;
+  let day=selected?.day||'Monday', active=blocks[selected?.index]||null, pending=null;
   const box=el('section',undefined,'scheduler'), days=el('div',undefined,'weekDays');
   const grid=el('div',undefined,'scheduleGrid'), calendar=el('div',undefined,'dayView');
   const viewport=el('div',undefined,'dayScroll'), track=el('div',undefined,'dayTrack');
@@ -113,7 +196,7 @@ function scheduleEditor(entries,original){
   const dayTitle=el('h3'), hint=el('small');
   hint.role='status';
   const choices=['violet','amber','green','blue','rose'];
-  const emptyDay=()=>!blocks.some(b=>b.day===day||b.day==='Daily');
+  const emptyDay=()=>!blocks.some(b=>repeatDays(b.day).includes(day)&&scheduleSpan(b));
   const main=el('div',undefined,'scheduleHeading');
   main.append(el('h3','Schedules'),el('small','Repeating week · 24 hours'));
   box.append(main,days,grid,other);
@@ -136,7 +219,8 @@ function scheduleEditor(entries,original){
   function select(block){
     if(!canLeave())return;
     active=block;
-    if(scheduleWeek.includes(block.day))day=block.day;
+    const repeats=repeatDays(block.day);
+    if(repeats.length&&!repeats.includes(day))day=repeats[0];
     draw();inspect();
     if(matchMedia('(max-width: 760px)').matches)aside.scrollIntoView({block:'start'});
   }
@@ -178,8 +262,8 @@ function scheduleEditor(entries,original){
       tile.style.left='calc(var(--gutter) + (100% - var(--gutter)) * '+lane/width+' + 2px)';
       tile.style.width='calc((100% - var(--gutter)) / '+width+' - 5px)';
       const caption=block.activity||'Untitled event';
-      const sub=[block.day==='Daily'?'Every tau':'',block.location,block.priorities?.length?
-        block.priorities.length+' priorities':''].filter(Boolean).join(' · ');
+      const sub=[repeatDays(block.day).length>1?repeatLabel(block.day):'',block.location,block.priorities?.length?
+        block.priorities.length+(block.priorities.length===1?' priority':' priorities'):''].filter(Boolean).join(' · ');
       tile.title=[caption,hourText(start)+' – '+hourText(end),sub].filter(Boolean).join(' · ');
       tile.setAttribute('aria-label',tile.title);
       tile.append(el('strong',caption));
@@ -188,7 +272,7 @@ function scheduleEditor(entries,original){
     }
     viewport.scrollTop=top;
     other.replaceChildren();
-    const legacy=blocks.filter(b=>!scheduleSpan(b)||!['Daily',...scheduleWeek].includes(b.day));
+    const legacy=blocks.filter(b=>!scheduleSpan(b)||!repeatDays(b.day).length);
     if(legacy.length){
       other.append(el('h3','Other schedules'),note('Select a day and whole hours to place these entries on the timeline.'));
       for(const b of legacy)other.append(button([b.activity,b.day,b.start,b.end].filter(Boolean).join(' · '),()=>select(b)));
@@ -205,7 +289,7 @@ function scheduleEditor(entries,original){
       return;
     }
     const b=active;
-    const title=el('input'),dayPick=el('select'),start=el('select'),end=el('select');
+    const title=el('input'),dayPick=el('div',undefined,'repeatDays'),start=el('select'),end=el('select');
     const duration=el('small'), location=el('input'), guests=el('input'),colors=el('div',undefined,'blockColors');
     const controls=el('div',undefined,'timeFields');
     function textField(input,key,placeholder){
@@ -215,15 +299,30 @@ function scheduleEditor(entries,original){
     textField(title,'activity','Event name');
     textField(location,'location','Anywhere');
     textField(guests,'invitees','Names or groups · notes only');
-    option(dayPick,'Daily','Every tau');
-    for(const d of scheduleWeek)option(dayPick,d,d);
-    if(!['Daily',...scheduleWeek].includes(b.day))option(dayPick,b.day,b.day||'Choose day');
-    dayPick.value=b.day;
-    dayPick.onchange=()=>{
-      b.day=dayPick.value;
-      if(scheduleWeek.includes(b.day))day=b.day;
-      draw();
-    };
+    const repeatStatus=el('small');
+    repeatStatus.role='status';
+    dayPick.setAttribute('role','group');
+    dayPick.setAttribute('aria-label','Repeat event');
+    const picks=[...scheduleWeek,'Daily'];
+    function syncDays(){
+      const selected=repeatDays(b.day);
+      for(const [i,pick] of [...dayPick.children].entries()){
+        const pressed=selected.length===7?picks[i]==='Daily':selected.includes(picks[i]);
+        pick.setAttribute('aria-pressed',String(pressed));
+      }
+      repeatStatus.textContent='Repeat · '+(repeatLabel(b.day)||'Choose days');
+    }
+    for(const d of picks){
+      const pick=button(d==='Daily'?'Every tau':d.slice(0,3),()=>{
+        b.day=toggleRepeat(b.day,d);
+        const repeats=repeatDays(b.day);
+        if(!repeats.includes(day))day=repeats[0];
+        syncDays();draw();
+      });
+      pick.setAttribute('aria-label',d==='Daily'?'Every tau':'Repeat on '+d);
+      dayPick.append(pick);
+    }
+    syncDays();
     function hours(select,value,first,last){
       select.replaceChildren();
       const match=/^\d{1,2}(:00)?$/.test(value)?Number(value.split(':')[0]):NaN;
@@ -260,14 +359,15 @@ function scheduleEditor(entries,original){
       pick.setAttribute('aria-pressed',String(color===(b.color||'violet')));
       colors.append(pick);
     }
-    controls.append(labeled('Repeat',dayPick),labeled('Start',start),labeled('End',end));
+    controls.append(labeled('Start',start),labeled('End',end));
     const remove=button('Remove event',()=>{
-      if(!confirm('Remove this event and its priorities from the schedule?'))return;
+      if(!confirm('Remove this event and its priorities from all its scheduled days?'))return;
       blocks.splice(blocks.indexOf(b),1);active=null;draw();inspect();
     },'bad');
     const extras=el('div',undefined,'eventExtras');
     extras.append(labeled('Location',location),labeled('Invitees',guests));
-    aside.append(row(el('h3','Edit event'),remove),labeled('Event name',title),controls,row(duration,colors),extras);
+    aside.append(row(el('h3','Edit event'),remove),labeled('Event name',title),repeatStatus,dayPick,
+      controls,row(duration,colors),extras);
     priorityEditor(b);
   }
 
@@ -379,6 +479,8 @@ function scheduleEditor(entries,original){
         if(!items.length)delete b.priorities;
         render();draw();
       },'bad')));
+      const secondary=el('fieldset',undefined,'secondaryChoices');
+      secondary.append(el('legend','Secondary choice'),el('small','Leave all four on Anything for no specific target.'));
       for(const [kind,label] of Object.entries(schedulerFields)){
         const select=el('select'), line=el('div',undefined,'idLine');
         option(select,0,'Anything');
@@ -422,8 +524,9 @@ function scheduleEditor(entries,original){
           line.append(labeled('Name · '+p[kind],field));
         }
         select.dataset.kind=kind;
-        card.append(line);
+        (kind==='activityTagId'?card:secondary).append(line);
       }
+      card.append(secondary);
       const threshold=el('input'), amount=el('small');
       threshold.type='range';threshold.min=-1;threshold.max=100;threshold.step=1;
       threshold.value=p.threshold===-1?-1:Math.round(p.threshold*100);
@@ -438,6 +541,10 @@ function scheduleEditor(entries,original){
     render();
   }
   draw();inspect();
+  if(active)requestAnimationFrame(()=>{
+    const span=scheduleSpan(active);
+    if(span)viewport.scrollTop=Math.max(0,span.start-1)*track.firstElementChild.offsetHeight;
+  });
   return {box,collect(){
     if(!canLeave())throw Error('Import or clear the scheduler JSON before saving.');
     const blank=blocks.find(b=>!b.activity.trim());
