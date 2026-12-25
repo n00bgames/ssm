@@ -6,6 +6,7 @@ from http.client import HTTPConnection
 import json
 from pathlib import Path
 import secrets
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -478,6 +479,74 @@ class AccessTests(unittest.TestCase):
             latest.return_value = "b"*40
             self.assertFalse(self.request(url, self.host)["available"])
             self.request(url, self.host, {"target": "b"*40}, 400)
+
+    def test_isolated_example_world(self):
+        self.create()
+        self.request("/demo/api/profiles", status=401)
+        guest = self.member | {"role": "guest", "username": "Visitor", "email": ""}
+        self.request("/api/admin/accounts", self.host, guest)
+        cookie = self.login("Visitor")
+        self.assertEqual(self.request("/api/entities", cookie), [])
+        player = self.request("/demo/api/session", cookie)
+        self.assertEqual(player["user"]["role"], "guest")
+        self.assertEqual(player["postTargets"], [])
+        self.assertEqual(self.request("/demo/api/session", self.host), player)
+        self.assertEqual(self.request("/api/session", cookie)["user"]["username"], "Visitor")
+        data = self.request("/demo/api/profiles", cookie)
+        self.assertEqual(len(data["seedlings"]), 2)
+        self.assertFalse(data["businesses"][0]["editLogo"])
+        self.assertFalse(data["businesses"][0]["edit"])
+        self.assertEqual(len(data["seedlings"][0]["profile"]["schedules"]), 7)
+        self.assertEqual(len(data["directory"]), 2)
+        self.assertNotIn("Oak", json.dumps(data))
+        town = "?entity=Willow+Basin&kind=society"
+        shop = "?entity=Fern+%26+Field+Apothecary&kind=business"
+        self.assertEqual(len(self.request("/demo/api/analytics"+town, cookie)["society"]["series"]), 90)
+        self.assertTrue(self.request("/demo/api/healthcare"+town, cookie)["supplies"])
+        self.assertTrue(self.request("/demo/api/entity-profile"+shop, cookie)["metrics"])
+        self.assertEqual(self.request("/demo/api/chart-transactions"+shop+"&day=200&metric=net", cookie)["count"], 5)
+        self.assertIn(b"Local Delivery", self.request("/demo/api/export"+shop+"&table=transactions", cookie))
+        self.request("/demo/api/analytics?entity=Oak&kind=society", self.host, status=403)
+        self.request("/api/analytics"+shop, cookie, status=403)
+        self.request("/demo/api/admin/backups", self.host, status=403)
+        for path in ("seedlings", "import", "password", "admin/backups", "admin/accounts"):
+            self.request("/demo/api/"+path, self.host, {}, status=403)
+        self.assertEqual(self.request("/api/profiles", cookie)["seedlings"], [])
+        self.assertEqual({e["entity"] for e in self.request("/api/entities", self.host)}, {"Oak"})
+
+    def test_database_backup_is_host_only_verified_and_restorable(self):
+        self.create()
+        url = "/api/admin/backups"
+        download = url + "/download"
+        self.request(url, status=401)
+        self.request(url, self.user, status=403)
+        self.request(url, self.user, {}, 403)
+        self.request(url, self.host, {}, 403, Origin="https://other.example")
+        self.assertEqual(self.request(url, self.host), [])
+        self.request("/api/seedlings", self.user, {"profile": {"name": "Fern"}})
+        info = self.request(url, self.host, {})
+        self.assertEqual(self.request(url, self.host), [info])
+        self.assertGreater(info["size"], 0)
+        payload = {"name": info["name"], "password": self.password}
+        self.request(download, self.user, payload, 403)
+        self.request(download, self.host, payload | {"password": "incorrect"}, 403)
+        for invalid in ("../db.sqlite3", "pre-deploy-20261225T071544996442Z.sqlite3", "../"+info["name"]):
+            self.request(download, self.host, payload | {"name": invalid}, 400)
+        self.request("/api/seedlings", self.user, {"profile": {"name": "After"}})
+        contents = self.request(download, self.host, payload)
+        self.assertEqual(len(contents), info["size"])
+        restored = self.path.parent / "restore.sqlite3"
+        restored.write_bytes(contents)
+        with closing(sqlite3.connect(restored)) as copy:
+            self.assertEqual(copy.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(copy.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
+            self.assertEqual(copy.execute("SELECT count(*) FROM deployment").fetchone()[0], 0)
+            self.assertEqual(copy.execute("SELECT count(*) FROM reports").fetchone()[0], 2)
+            self.assertEqual(copy.execute("SELECT count(*) FROM seedlings").fetchone()[0], 1)
+            self.assertEqual(copy.execute("SELECT count(*) FROM accounts").fetchone()[0], 2)
+            deploy.initialize(copy)
+            self.assertFalse(deploy.status(copy)["active"])
+        self.assertEqual(len(self.request("/api/profiles", self.user)["seedlings"]), 2)
 
     def test_transaction_permissions_follow_entity_role_and_account(self):
         self.create()

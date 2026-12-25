@@ -5,7 +5,9 @@ from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import sqlite3
 from urllib.parse import parse_qs, urlparse
 import zipfile
@@ -13,6 +15,8 @@ import zipfile
 from seed_analytics import connect, entities, import_zip, stats, browse, history_columns, chart_transactions
 from seed_native import native_path
 import ssm_auth as auth
+import ssm_backup
+import ssm_demo
 import ssm_update
 import ssm_deploy
 import ssm_profiles as profiles
@@ -40,7 +44,9 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         ssm_deploy.initialize(db)
         profiles.initialize(db)
     limiter = auth.LoginLimiter()
+    backup_limiter = auth.LoginLimiter()
     showcase = Showcase()
+    demo_showcase = Showcase()
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 30
@@ -68,6 +74,17 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
 
         def js(self, data, status=200, extra=None):
             self.send(json.dumps(data, allow_nan=False), "application/json", status, extra)
+
+        def send_backup(self, path):
+            with path.open("rb") as stream:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+                self.send_header("Content-Length", str(os.fstat(stream.fileno()).st_size))
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                shutil.copyfileobj(stream, self.wfile, 1024 * 1024)
 
         def cookie(self, token):
             age = auth.SESSION_SECONDS if token else 0
@@ -137,7 +154,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                             db.execute("DELETE FROM sessions WHERE digest=?", (auth.digest(token),))
                         return self.js({"ok": True}, extra=self.cookie(""))
                     user = auth.current(db, token)
-                    if not post and path == "/":
+                    if not post and path in ("/", "/demo/"):
                         page = "dashboard.html" if user else "login.html"
                         return self.send((ROOT / page).read_bytes(), "text/html; charset=utf-8")
                     if not post and path == "/api/session" and not user:
@@ -146,6 +163,14 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         return self.js(showcase.public(db))
                     if not user:
                         raise auth.AuthError("Sign in required.", 401)
+                    if path.startswith("/demo/"):
+                        route = path.removeprefix("/demo")
+                        if post or route not in ("/api/session", "/api/profiles", "/api/entities",
+                                "/api/entity-profile", "/api/analytics", "/api/rows", "/api/export",
+                                "/api/chart-transactions", "/api/healthcare", "/api/picture"):
+                            raise auth.AuthError("The example world is read-only.")
+                        with closing(ssm_demo.open_demo()) as demo:
+                            return self.read_api(demo, ssm_demo.USER, route, params, demo_showcase)
                     if post:
                         return self.write_api(db, user, path, params, token)
                     return self.read_api(db, user, path, params)
@@ -158,14 +183,18 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             except (sqlite3.Error, RuntimeError):
                 self.js({"error": "Unable to process the request."}, 500)
 
-        def read_api(self, db, user, path, p):
+        def read_api(self, db, user, path, p, catalog=showcase):
             if path in ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js"):
                 mime = "text/javascript" if path.endswith(".js") else "text/css"
                 return self.send((ROOT / path[1:]).read_bytes(), mime + "; charset=utf-8")
             if path == "/api/profiles":
-                return self.js({**profiles.details(db, user), "directory": showcase.directory(db)})
+                details = profiles.details(db, user)
+                if catalog is demo_showcase:
+                    for item in details["businesses"]:
+                        item.update(edit=False, editLogo=False)
+                return self.js({**details, "directory": catalog.directory(db)})
             if path == "/api/entity-profile":
-                return self.js(showcase.profile(db, p["entity"], p["kind"]))
+                return self.js(catalog.profile(db, p["entity"], p["kind"]))
             if path == "/api/picture":
                 return self.send(profiles.read_picture(db, user, p), "image/png")
             if path == "/api/session":
@@ -211,6 +240,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 return self.send(buf.getvalue(), "text/csv; charset=utf-8",
                                  extra={"Content-Disposition": f'attachment; filename="{table}.csv"'})
             auth.host_only(user)
+            if path == "/api/admin/backups":
+                return self.js(ssm_backup.listing(db))
             if path == "/api/admin/images":
                 return self.js(profiles.review_queue(db))
             if path == "/api/admin/image":
@@ -264,6 +295,15 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 auth.change_password(db, user, self.json_body())
                 return self.js({"ok": True}, extra=self.cookie(""))
             auth.host_only(user)
+            if path in ("/api/admin/backups", "/api/admin/backups/download"):
+                data = self.json_body()
+                fresh = auth.current(db, token)
+                if not fresh:
+                    raise auth.AuthError("Sign in required.", 401)
+                auth.host_only(fresh)
+                if path.endswith("/download"):
+                    return self.send_backup(ssm_backup.download(db, token, data, backup_limiter))
+                return self.js(ssm_backup.create(db))
             if path == "/api/admin/images":
                 return self.js(profiles.review(db, self.json_body(), token))
             if path == "/api/admin/delete/preview":

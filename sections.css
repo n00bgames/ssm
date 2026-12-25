@@ -1,4 +1,10 @@
 [hidden],.hidden{display:none!important}
+.demoStrip{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--edge);border-left:4px solid var(--meadow);padding:16px 20px;border-radius:12px;margin:0 0 20px}
+.demoStrip strong{color:var(--meadow)}
+.demoStrip span{color:var(--muted);flex:1 1 220px}
+#backupList .row{border-top:1px solid var(--edge);padding:12px 0;align-items:center}
+#backupList form{margin-bottom:18px}
+#backupList p{overflow-wrap:anywhere}
 .entityLink{color:var(--sun);font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--sun) 55%,transparent)}
 .entityLink:hover{color:var(--text)}
 #entityProfile{max-width:1020px;margin:auto}
