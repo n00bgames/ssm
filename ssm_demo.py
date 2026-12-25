@@ -22,6 +22,34 @@ _LOCK = threading.Lock()
 _snapshot = None
 
 
+def crafting():
+    """Fictional definitions for the isolated visitor demo."""
+    return {
+        "version": "Demo",
+        "items": {
+            "tea": dict(id=1, name="Basin Tea", category="Drinks", volume=0.5,
+                        description="A fragrant blend from Willow Basin."),
+            "bud": dict(id=2, name="Willow Bud", category="Materials"),
+            "leaf": dict(id=3, name="Pressed Leaf", category="Materials"),
+            "press": dict(id=4, name="Field Press", category="Machines", machine=True),
+            "pot": dict(id=5, name="Tea Kettle", category="Machines", machine=True),
+            "guide": dict(id=6, name="Brewing Basics", category="Books",
+                          book=dict(skill="brew", low=1, high=10)),
+        },
+        "skills": {
+            "garden": dict(id=7, name="Garden Lore", category="Gardening", max=30, xp=240),
+            "brew": dict(id=8, name="Brewing", category="Gardening", max=30, xp=180,
+                         parent="garden", level=3, bonus=0.02),
+        },
+        "recipes": [
+            dict(id=9, inputs=[["leaf", 3]], outputs=[["tea", 2, 100]], machines=["pot"],
+                 unresolved=[], manual=300, auto=600, skill="brew", level=5, trains=["brew"]),
+            dict(id=10, inputs=[["bud", 2]], outputs=[["leaf", 1, 100]], machines=["press"],
+                 unresolved=[], manual=120, auto=None, skill="garden", level=1, trains=["garden"]),
+        ],
+    }
+
+
 def archive(tables):
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as z:

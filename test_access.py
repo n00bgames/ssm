@@ -76,6 +76,20 @@ class AccessTests(unittest.TestCase):
         self.assertTrue(self.request(f"/api/admin/image?id={rid}", self.host).startswith(b"\x89PNG"))
         self.request("/api/admin/images", self.host, {"id": rid, "decision": "approve"})
 
+    def test_crafting_access_and_demo_isolation(self):
+        self.create()
+        self.request("/api/crafting", status=401)
+        self.assertIsNone(self.request("/api/crafting", self.user))
+        local = {"version": "local-only"}
+        self.path.with_name("crafting-catalog.json").write_text(json.dumps(local))
+        self.assertEqual(self.request("/api/crafting", self.user), local)
+        demo = self.request("/demo/api/crafting", self.host)
+        self.assertTrue(demo["recipes"])
+        self.assertNotEqual(demo["version"], "local-only")
+        self.request("/demo/api/crafting", self.host, {}, 403)
+        self.request("/demo/crafting.js")
+        self.request("/crafting.js", self.user)
+
     def test_shared_scheduler_dictionary_and_private_blocks(self):
         self.create()
         p = dict(activityTagId=21, skillId=21, needId=0, interestId=0, resourceId=9, threshold=-1)

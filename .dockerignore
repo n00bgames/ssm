@@ -6,6 +6,9 @@
 !dashboard.html
 !ssm_profiles.py
 !ssm_demo.py
+!ssm_crafting.py
+!test_crafting.py
+!crafting.js
 !ssm_backup.py
 !ssm_delete.py
 !ssm_showcase.py

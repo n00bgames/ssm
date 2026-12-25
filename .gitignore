@@ -9,6 +9,8 @@ __pycache__/
 .env
 .env.*
 private/
+/game_data/
+crafting-catalog.json
 upload/
 rust-core/target/
 # Maintainer-only working notes contain private example-report details.

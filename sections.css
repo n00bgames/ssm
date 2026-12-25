@@ -156,7 +156,54 @@
 #deleteDialog{width:min(500px,96vw);overflow-wrap:anywhere}
 #deleteDialog .row{justify-content:flex-end}
 #deleteDialog .danger{color:var(--bg);background:var(--loss);border-color:var(--loss)}
-#sections{display:flex;gap:clamp(16px,3.2vw,54px);max-width:1500px;margin:auto;padding:0 4vw;position:relative}
+#sections{display:flex;flex-wrap:wrap;gap:0 clamp(16px,3.2vw,54px);max-width:1500px;margin:auto;padding:0 4vw;position:relative}
+.craftTop,.craftLine,.craftTabs,.craftFacts,.craftTimes{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.craftTop,.craftLine{justify-content:space-between}
+.craftTop h2,.craftTop h3{margin:0}
+#crafting>.craftTop h2{font-size:26px}
+.craftTabs{margin:16px 0;gap:6px}
+.craftTabs a{font-size:14px;font-weight:600;padding:9px 15px;color:var(--muted);border-radius:22px}
+.craftTabs a[aria-current]{background:var(--sun);color:var(--bg);text-decoration:none}
+.craftGrid{display:grid;grid-template-columns:minmax(260px,29%) minmax(0,1fr);gap:18px;align-items:start}
+.craftSide{display:grid;gap:12px;position:sticky;top:12px;margin:0;padding:16px}
+.craftSide>*{min-width:0}
+.craftSide .craftCheck{flex-direction:row;align-items:center}
+.craftCheck input{min-height:0;width:17px;height:17px;margin:0}
+.craftList{position:relative;overflow:auto;max-height:clamp(160px,50vh,calc(100dvh - 285px));scrollbar-width:thin}
+.craftList a{display:block;text-decoration:none;color:var(--text);padding:10px 12px;font-weight:600;border-left:3px solid transparent;border-radius:6px;overflow-wrap:anywhere}
+.craftList a:hover{background:var(--raised)}
+.craftList a[aria-current]{background:#ffc21a13;border-color:var(--sun);color:var(--sun)}
+.craftList small,.craftInput small,.craftTimes small,.craftTimes strong{display:block;font-weight:400}
+.craftList small{margin-top:3px}
+.craftDetail{overflow-wrap:anywhere;scroll-margin-top:12px}
+.craftDetail h2{font-size:clamp(24px,3vw,32px);line-height:1.2;margin:8px 0}
+.craftDetail h4{margin:0 0 6px;color:var(--muted);font-size:13px}
+.craftDetail a{font-weight:600}
+.craftDetail p{margin:8px 0;font-size:14px}
+.craftFacts span{background:var(--raised);border-radius:8px;padding:6px 10px;font-size:13px}
+.craftGroup{border-top:1px solid var(--edge);margin-top:18px;padding-top:18px}
+.craftGroup .craftTop label{flex:none}
+.craftTop input{width:122px;font-variant-numeric:tabular-nums}
+.craftLine{padding:10px 0}
+.craftLine+.craftLine{border-top:1px solid var(--edge)}
+.craftLine>:first-child{color:var(--muted)}
+.craftRecipe{padding:16px;margin:12px 0;border-radius:12px;background:var(--field);border:1px solid var(--edge);font-size:14px;container-type:inline-size}
+.craftFlow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin:8px 0;padding:12px 0;border-block:1px solid var(--edge)}
+.craftFlow:has(details[open]){grid-template-columns:1fr}
+.craftInput{padding:4px 0}
+.craftInput details{border:0}
+.craftInput summary{font-size:13px;color:var(--muted);padding:4px 0}
+.craftInput .craftRecipe{border-left:3px solid var(--meadow);padding:12px}
+.craftTimes>div{flex:1 1 120px}
+.craftTimes strong{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+@container (max-width:430px){.craftFlow{grid-template-columns:1fr}.craftInput .craftRecipe{padding:7px 0 7px 7px;border-width:0 0 0 2px;border-radius:0}}
+@media(max-width:760px){
+  .craftGrid{grid-template-columns:minmax(0,1fr);gap:12px}
+  .craftSide{position:static}
+  .craftList{max-height:175px}
+  .craftTabs a{padding:8px;font-size:13px}
+  .craftRecipe,.craftDetail{padding:12px}
+}
 #sections a{padding:10px 0 15px;color:var(--muted);font-weight:600;text-decoration:none;border-bottom:3px solid transparent}
 #sections a:hover,#sections a[aria-current]{color:var(--sun);border-color:currentColor}
 #identityLink{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none}
