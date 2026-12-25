@@ -521,6 +521,57 @@ function reportPage(kind,prefer,tab){
       $('tabs').scrollIntoView({block:'start'});
   });
 }
+function registrationCount(n){
+  $('sections').querySelector('a[href="#settings"]').textContent=n?'Settings ('+n+')':'Settings';
+}
+async function registrationQueue(id){
+  const data=await api('/api/registrations');
+  if(id!==routeId)return;
+  registrationCount(data.applications.length);
+  const list=$('registrationList');
+  $('registrations').hidden=false;
+  list.replaceChildren();
+  for(const item of data.applications){
+    const card=el('article',undefined,'applicationCard'),rank=el('select');
+    const identity=el('div',undefined,'applicationIdentity');
+    for(const [label,value] of [['Username',item.username],['Cultivator',item.cultivator],
+      ['Society',item.society],['Main character',item.name]]){
+      const field=el('div');
+      field.append(el('small',label,'muted'),el('strong',value));identity.append(field);
+    }
+    option(rank,'','Choose rank');
+    for(const role of data.roles)option(rank,role,labelFor(role));
+    const approve=button('Approve',()=>decide('approve'),'primary');
+    const reject=button('Reject',()=>decide('reject'),'danger');
+    approve.disabled=true;
+    rank.onchange=()=>approve.disabled=!rank.value;
+    async function decide(decision){
+      const role=rank.value;
+      const body={id:item.id,revision:item.revision,decision};
+      if(decision==='approve'){
+        body.role=role;
+        if(role==='host'){
+          const name=prompt('This grants full Host access, including all reports, user management, backups and deployments. Type “'+item.username+'” to confirm.');
+          if(name===null)return;
+          if(name!==item.username)throw Error('Username did not match. No changes made.');
+          body.confirmHost=name;
+        }else if(!confirm('Approve '+item.username+' as '+labelFor(role)+'?'))return;
+      }else if(!confirm('Reject '+item.username+'? This deletes their draft and releases the username.'))return;
+      await post('/api/registrations',body);
+      if(id!==routeId)return;
+      $('registrationStatus').textContent=decision==='approve'?item.username+' approved as '+labelFor(role)+'.':item.username+' declined. Username released.';
+      await registrationQueue(id);
+      if(host&&decision==='approve'){
+        await imageQueue(id);
+        if(!$('admin').classList.contains('hidden'))await loadAdmin();
+      }
+    }
+    card.append(identity,note('Requested '+item.submitted+' UTC'),row(labeled('Assign rank',rank),approve,reject));
+    list.append(card);
+  }
+  if(!list.children.length)list.append(note('No applications waiting for review.'));
+}
+$('reloadRegistrations').onclick=()=>registrationQueue(routeId).catch(problem);
 async function showcaseSettings(id){
   const box=$('showcaseChoices');
   box.replaceChildren(note('Loading metrics…'));
@@ -1289,10 +1340,14 @@ async function refresh(name,kind){
   else if(current==='dashboard')dashboard();
   else if(current==='user')account();
   else if(current==='seedlings')roster(new URLSearchParams(query));
-  else if(host){
-    $('reviewPanel').hidden=false;
-    $('showcasePanel').hidden=false;
-    await Promise.all([imageQueue(id),showcaseSettings(id)]);
+  else if(current==='settings'){
+    $('registrationStatus').textContent='';
+    if(session.registrationCount!=null)await registrationQueue(id);
+    if(host&&id===routeId){
+      $('reviewPanel').hidden=false;
+      $('showcasePanel').hidden=false;
+      await Promise.all([imageQueue(id),showcaseSettings(id)]);
+    }
   }
   preferred=undefined;
 }
@@ -1300,6 +1355,7 @@ async function start(){
   session=await api('/api/session');
   if(!session.user)return location.replace('/');
   host=session.user.role==='host';
+  if(session.registrationCount!=null)registrationCount(session.registrationCount);
   $('sections').querySelector('a[href="#newsroom"]').hidden=!host||demoMode;
   $('signedIn').textContent=session.user.username+' · '+labelFor(session.user.role);
   show('accountBar',true);show('adminToggle',host);show('updateToggle',host);

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#212120">
+<title>Registration pending · SSM</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#1b1b1a;color:#faf7e8;font:15px/1.5 "Segoe UI",system-ui,sans-serif;color-scheme:dark}
+main{width:min(820px,92%);margin:30px auto 60px}
+header,.actions,.entry,.portrait{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header{justify-content:space-between;margin-bottom:28px}
+header img{width:175px;max-width:50vw}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,5vw,30px);letter-spacing:-.6px;overflow-wrap:anywhere}
+h2{font-size:19px}p,small{color:#c3c1b7}p{margin:6px 0 12px}
+.flag{color:#b4dc66;font-weight:700;letter-spacing:.1em;text-transform:uppercase;font-size:12px}
+section,details{padding:clamp(14px,3vw,24px);margin:12px 0;background:#272726;border:1px solid #484742;border-radius:18px}
+summary{font-weight:650;font-size:17px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:14px;margin:16px 0}
+label{display:block;font-weight:600;font-size:14px;color:#dedcd2;min-width:0}
+input,textarea,button{font:inherit;font-size:16px;color:inherit;border:1px solid #65645d;border-radius:10px;padding:10px 12px;background:#20201f}
+input,textarea{width:100%;margin-top:5px;display:block;font-weight:400}
+textarea{resize:vertical}
+button{cursor:pointer;padding:9px 16px;border-radius:24px;font-size:14px;font-weight:650}
+button:hover{border-color:#ffc21a}button:disabled{opacity:.6;cursor:wait}
+.primary{color:#1b1b1a;background:#ffc21a;border-color:#ffc21a}
+:focus-visible{outline:2px solid #ffc21a;outline-offset:3px}
+.entry{align-items:end;border-top:1px solid #484742;margin-top:12px;padding-top:12px}
+.entry label{flex:1 1 138px}
+.portrait img{width:120px;height:120px;object-fit:contain;border-radius:12px;background:#1b1b1a}
+.portrait label{flex:1 1 220px}
+details>button{margin-top:14px}
+.actions{position:sticky;bottom:0;padding:15px 0;background:#1b1b1afc;border-top:1px solid #484742}
+#status{flex:1 1 170px;color:#b4dc66}#status.bad{color:#ff997b}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><a href="/"><img src="/brand/ssm.svg" alt="SSM home"></a><button id="logout">Sign out</button></header>
+<div class="flag">Awaiting approval</div>
+<h1 id="heading">Your registration</h1>
+<p>Your username is reserved. A Host, Leader or Parliament member can approve your application.
+Until then, only your main Seedling profile is available. Sign in again after approval to open SSM.</p>
+<form id="editor" method="post" hidden>
+<section>
+<h2>Main Seedling</h2>
+<div class="grid">
+<label>Main character name<input id="name" required maxlength="100"></label>
+<label>Society<input id="society" required maxlength="256"></label>
+<label>Cultivator name<input id="cultivator" required maxlength="100"></label>
+<label>Cultivator level<input type="number" min="0" max="9007199254740991" id="level"></label>
+<label>Age<input type="number" min="0" max="1000000000" step="any" id="age"></label>
+<label>Stage of life<input id="stage" maxlength="80"></label>
+</div>
+<label>Notes<textarea id="notes" rows="3" maxlength="4000"></textarea></label>
+</section>
+<section>
+<h2>Character screenshot</h2>
+<p>Upload or paste a PNG, JPEG or WebP up to 5 MiB. Your draft image stays private until your account is approved. A Host then reviews it as a Seedling portrait.</p>
+<div class="portrait">
+<img id="preview" hidden alt="Your draft portrait">
+<label>Choose screenshot<input id="portrait" type="file" accept="image/png,image/jpeg,image/webp"></label>
+<button type="button" id="remove" hidden>Remove image</button>
+</div>
+</section>
+<div id="groups"></div>
+<div class="actions"><button id="save" class="primary">Save profile</button><button id="check" type="button">Check status</button>
+<span id="status" role="status"></span></div>
+</form>
+<p id="notice" role="alert"></p>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const fields=['name','society','cultivator','stage','notes'];
+const groups={skills:['skill','level'],perks:['perk','effect'],preferences:['preference','details'],
+  relationships:['name','relationship'],jobs:['job','employer'],schedules:['activity','day','start','end']};
+const title=s=>s[0].toUpperCase()+s.slice(1);
+let draft,dirty=false,portrait,local;
+function message(text,bad=false){$('status').textContent=text;$('status').classList.toggle('bad',bad)}
+function changed(){dirty=true;message('Unsaved changes')}
+async function request(url,body){
+  const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json','X-SSM-Request':'1'},body:JSON.stringify(body)}:{});
+  const result=await response.json();
+  if(!response.ok){
+    if(response.status===401||response.status===404||response.status===403)
+      throw Error('Your application is no longer open or your session ended. Sign in again.');
+    throw Error(result.error);
+  }
+  return result;
+}
+function group(key,items){
+  const details=document.createElement('details'),summary=document.createElement('summary');
+  summary.textContent=title(key);details.append(summary);
+  const list=document.createElement('div'),add=document.createElement('button');
+  list.id=key;add.type='button';add.textContent='+ Add '+groups[key][0];
+  function entry(item){
+    const row=document.createElement('div');row.className='entry';
+    for(const [i,field] of groups[key].entries()){
+      const label=document.createElement('label'),input=document.createElement('input');
+      label.textContent=title(field);input.required=i===0;input.maxLength=256;input.value=item[field]||'';
+      if(key==='schedules')input.placeholder=({day:'Monday',start:'08:00',end:'12:00'})[field]||'';
+      if(key==='skills'&&field==='level'){input.type='number';input.min=0}
+      input.oninvalid=()=>{details.open=true};
+      label.append(input);row.append(label);
+    }
+    const remove=document.createElement('button');
+    remove.type='button';remove.textContent='Remove';remove.onclick=()=>{row.remove();changed()};
+    row.append(remove);list.append(row);return row;
+  }
+  items.forEach(entry);
+  add.onclick=()=>{entry({}).querySelector('input').focus();changed()};
+  details.append(list,add);$('groups').append(details);
+}
+function showImage(url){
+  $('preview').hidden=$('remove').hidden=!url;
+  if(url)$('preview').src=url;else $('preview').removeAttribute('src');
+}
+function choose(file){
+  $('portrait').value='';
+  if(file&&(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024))
+    return message('Choose a PNG, JPEG or WebP up to 5 MiB.',true);
+  if(local)URL.revokeObjectURL(local);
+  portrait=file;local=file?URL.createObjectURL(file):null;showImage(local);changed();
+}
+$('portrait').onchange=e=>{if(e.target.files.length)choose(e.target.files[0])};
+$('remove').onclick=()=>choose(null);
+document.addEventListener('paste',e=>{
+  const image=[...e.clipboardData.files].find(f=>f.type.startsWith('image/'));
+  if(image&&!$('save').disabled){e.preventDefault();choose(image)}
+});
+function encoded(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result.split(',')[1]);
+    reader.onerror=()=>reject(Error('Could not read that screenshot.'));
+    reader.readAsDataURL(file);
+  });
+}
+$('editor').oninput=changed;
+$('editor').onsubmit=async event=>{
+  event.preventDefault();
+  const profile=Object.fromEntries(fields.map(k=>[k,$(k).value.trim()]));
+  profile.age=$('age').value?$('age').valueAsNumber:null;
+  for(const [key,keys] of Object.entries(groups)){
+    profile[key]=[...$(key).children].map(row=>Object.fromEntries(
+      [...row.querySelectorAll('input')].map((input,i)=>[keys[i],input.value.trim()])));
+  }
+  const data={revision:draft.revision,profile,level:$('level').value?$('level').valueAsNumber:null};
+  const controls=[...document.querySelectorAll('input,textarea,button')];
+  controls.forEach(c=>c.disabled=true);message('Saving…');
+  try{
+    if(portrait!==undefined)data.portrait=portrait?await encoded(portrait):null;
+    draft=await request('/api/application',data);
+    portrait=undefined;dirty=false;message('Saved · awaiting approval');
+    showImage(draft.portrait?'/api/application/portrait?v='+draft.revision:null);
+  }catch(e){message(e.message,true)}
+  finally{controls.forEach(c=>c.disabled=false)}
+};
+$('check').onclick=async()=>{
+  try{
+    const session=await request('/api/session');
+    if(!session.pending)return location.replace('/');
+    message(dirty?'Still pending · unsaved changes':'Still awaiting approval');
+  }catch(e){message(e.message,true)}
+};
+$('logout').onclick=async()=>{
+  if(dirty&&!confirm('Sign out and discard unsaved changes?'))return;
+  try{await request('/api/logout',{});dirty=false;location.replace('/')}catch(e){message(e.message,true)}
+};
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+async function init(){
+  draft=await request('/api/application');
+  $('heading').textContent='Welcome, '+draft.username;
+  for(const key of fields)$(key).value=draft.profile[key];
+  $('age').value=draft.profile.age??'';$('level').value=draft.level??'';
+  for(const key of Object.keys(groups))group(key,draft.profile[key]);
+  showImage(draft.portrait?'/api/application/portrait':null);
+  $('editor').hidden=false;
+}
+init().catch(e=>$('notice').textContent=e.message);
+</script>
+</body>
+</html>

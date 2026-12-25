@@ -50,6 +50,7 @@ def create(db):
                 copy.execute("PRAGMA secure_delete=ON")
                 with copy:
                     copy.execute("DELETE FROM sessions")
+                    copy.execute("DELETE FROM applicant_sessions")
                     copy.execute("DELETE FROM deployment")
                 copy.execute("VACUUM")
                 if copy.execute("PRAGMA quick_check").fetchall() != [("ok",)] or copy.execute(
@@ -69,7 +70,10 @@ def download(db, token, data, limiter):
     if not isinstance(name, str) or not _NAME.fullmatch(name):
         raise ValueError("Select a manual backup.")
     limiter.check("backup", "host")
-    old = db.execute("SELECT password_hash FROM accounts WHERE role='host'").fetchone()
+    actor = auth.current(db, token)
+    if not actor or actor["role"] != "host":
+        raise auth.AuthError()
+    old = db.execute("SELECT password_hash FROM accounts WHERE role='host' AND id=?", (actor["id"],)).fetchone()
     if not old or not auth.matches(data.get("password"), old[0]):
         raise auth.AuthError("Current Host password is incorrect.")
     user = auth.current(db, token)

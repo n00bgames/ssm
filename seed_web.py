@@ -30,6 +30,7 @@ import ssm_issues
 import ssm_stockpiles
 import ssm_branches
 import ssm_stock_scan
+import ssm_registration as registration
 import ssm_commands
 import ssm_delete
 import ssm_healthcare
@@ -61,6 +62,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         ssm_stockpiles.initialize(db)
         ssm_commands.initialize(db)
     limiter = auth.LoginLimiter()
+    signup_limiter = auth.LoginLimiter()
     backup_limiter = auth.LoginLimiter()
     showcase = Showcase()
     demo_showcase = Showcase()
@@ -141,8 +143,14 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 path = url.path
                 params = {k: v if k == "category" else v[0]
                           for k, v in parse_qs(url.query, keep_blank_values=True).items()}
-                # Handle the entire demo namespace before reading cookies or opening the live DB.
+                self.https = self.headers.get("X-Forwarded-Proto") == "https"
+                self.cookie_name = "__Host-ssm" if self.https else "ssm_local"
+                cookie = SimpleCookie(self.headers.get("Cookie", "")).get(self.cookie_name)
+                token = cookie.value if cookie else ""
+                # The demo has no connection to live accounts.
                 if path == "/demo" or path.startswith("/demo/"):
+                    if token.startswith("pending."):
+                        raise auth.AuthError("Sign out of your application before exploring the demo.")
                     if post:
                         raise auth.AuthError("The example world is read-only.")
                     if path == "/demo":
@@ -176,24 +184,48 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 elif (self.headers.get("Origin") != "http://" + self.headers["Host"] or
                       self.headers.get("X-SSM-Request") != "1"):
                     raise auth.AuthError("Untrusted request.")
-                self.https = self.headers.get("X-Forwarded-Proto") == "https"
-                self.cookie_name = "__Host-ssm" if self.https else "ssm_local"
-                cookie = SimpleCookie(self.headers.get("Cookie", "")).get(self.cookie_name)
-                token = cookie.value if cookie else ""
                 with closing(sqlite3.connect(db_path, timeout=10)) as db:
                     db.row_factory = sqlite3.Row
                     db.execute("PRAGMA foreign_keys=ON")
+                    address = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[-1].strip()
+                    if post and path == "/api/logout":
+                        with db:
+                            db.execute("DELETE FROM sessions WHERE digest=?", (auth.digest(token),))
+                            db.execute("DELETE FROM applicant_sessions WHERE digest=?", (auth.digest(token),))
+                        return self.js({"ok": True}, extra=self.cookie(""))
+                    if token.startswith("pending."):
+                        draft = registration.applicant(db,token)
+                        if draft:
+                            if not post and path == "/":
+                                return self.send((ROOT / "pending.html").read_bytes(), "text/html; charset=utf-8")
+                            if not post and path == "/api/session":
+                                return self.js({"user":None,"pending":True,"ready":True})
+                            if path == "/api/application":
+                                if post:
+                                    data = self.json_body(8*1024*1024)
+                                    return self.js(registration.save(db,token,data))
+                                return self.js(registration.details(draft))
+                            if not post and path == "/api/application/portrait":
+                                picture = registration.applicant(db,token,picture=True)
+                                if not picture or not picture[0]:
+                                    raise auth.AuthError("No draft portrait.",404)
+                                return self.send(picture[0],"image/png")
+                            raise auth.AuthError("Registration pending. Only your main character is available.")
+                        if path == "/" and not post:
+                            return self.send((ROOT / "login.html").read_bytes(),"text/html; charset=utf-8",
+                                             extra=self.cookie(""))
+                    if post and path == "/api/register":
+                        if auth.current(db,token):
+                            raise auth.AuthError("Sign out first.")
+                        data = self.json_body()
+                        signup_limiter.check(address,str(data.get("username","")).strip().lower()[:64])
+                        return self.js({"ok":True},extra=self.cookie(registration.register(db,data)))
                     if post and path == "/api/login":
                         if not auth.ready(db):
                             raise auth.AuthError("Host setup required.", 503)
                         data = self.json_body()
-                        address = self.headers.get("X-Forwarded-For", self.client_address[0]).split(",")[-1].strip()
                         new = auth.login(db, data.get("identity"), data.get("password"), limiter, address)
                         return self.js({"ok": True}, extra=self.cookie(new))
-                    if post and path == "/api/logout":
-                        with db:
-                            db.execute("DELETE FROM sessions WHERE digest=?", (auth.digest(token),))
-                        return self.js({"ok": True}, extra=self.cookie(""))
                     user = auth.current(db, token)
                     if not post and path == "/":
                         page = "dashboard.html" if user else "login.html"
@@ -213,6 +245,10 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         return self.send(ssm_issues.reader(db, int(key) if key else None), "text/html; charset=utf-8")
                     if not user:
                         raise auth.AuthError("Sign in required.", 401)
+                    if path == "/api/registrations":
+                        if post:
+                            return self.js(registration.review(db,token,self.json_body()))
+                        return self.js(registration.queue(db,user))
                     if post:
                         return self.write_api(db, user, path, params, token)
                     return self.read_api(db, user, path, params)
@@ -266,7 +302,10 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             if path == "/api/session":
                 targets = [{"entity": name, "kind": kind} for (name, kind), caps
                            in auth.permissions(db, user).items() if "reports.post" in caps]
-                return self.js({"user": user, "postTargets": targets})
+                result = {"user":user, "postTargets":targets}
+                if catalog is not demo_showcase and user["role"] in registration.RANKS:
+                    result["registrationCount"] = db.execute("SELECT count(*) FROM registrations").fetchone()[0]
+                return self.js(result)
             if path == "/api/entities":
                 rights = auth.permissions(db, user)
                 return self.js([item for item in entities(db) if user["role"] == "host" or

@@ -1,4 +1,10 @@
 [hidden],.hidden{display:none!important}
+.applicationCard{border-top:1px solid var(--edge);padding:18px 0 8px;overflow-wrap:anywhere}
+.applicationCard .row,#registrations>.row{flex-wrap:wrap;align-items:end}
+.applicationCard .grow{flex-basis:180px}
+.applicationIdentity{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+.applicationIdentity strong{display:block;margin-top:4px}
+#registrationStatus{color:var(--leaf,#b4dc66)}
 .stockView .branchPanel .row,.stockEditor .row{margin:10px 0;flex-wrap:wrap;align-items:end}
 .branchPanel .row>h2,.stockEditor .row>h2{margin:0 auto 0 0;align-self:center}
 .branchPanel .row p{margin:0 auto 0 0}
