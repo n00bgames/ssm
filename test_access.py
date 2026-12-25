@@ -101,6 +101,44 @@ class AccessTests(unittest.TestCase):
         self.request("/demo"+icon+key, self.host, status=404)
         self.request(icon+"..%2Fdb.sqlite3", self.user, status=404)
 
+    def test_private_scan_read_only(self):
+        self.create()
+        route = "/api/scan?kind=skills"
+        self.request(route, body=b"image", status=401)
+        self.request("/demo"+route, self.user, b"image", 403)
+        self.request(route, self.user, b"not an image", 400)
+        self.request("/api/scan?kind=other", self.user, b"image", 400)
+        before = self.request("/api/profiles", self.user)
+        with patch("ssm_scan.scan", return_value=[{"skill": "Brewing", "level": 8}]) as scan:
+            self.assertEqual(self.request(route, self.user, b"image"), [{"skill": "Brewing", "level": 8}])
+            scan.assert_called_once_with("skills", b"image")
+        self.assertEqual(self.request("/api/profiles", self.user), before)
+
+    def test_private_cultivators_and_assignments(self):
+        self.create()
+        route = "/api/cultivators"
+        self.request(route, body={"name": "Fern"}, status=401)
+        self.request("/demo"+route, self.user, {"name": "Fern"}, 403)
+        self.request(route, self.user, {"name": " Fern "})
+        self.request(route, self.user, {"name": "fern"}, 400)
+        self.request(route, self.user, {"name": "A\nB"}, 400)
+        self.request(route, self.user, {"name": "x"*101}, 400)
+        self.request(route, self.host, {"name": "Fern"})
+        for name in ("fern", "Fern", "Spring", "Autumn", ""):
+            self.request("/api/seedlings", self.user, {"profile": {"name": "Bud", "cultivator": name}})
+        self.request(route, self.user, {"previous": "Fern", "name": "Spring"}, 400)
+        self.request(route, self.user, {"previous": "Fern", "name": "", "remove": True}, 400)
+        self.request(route, self.user, {"previous": "Fern", "name": "Winter"})
+        data = self.request("/api/profiles", self.user)
+        self.assertEqual(data["cultivators"], ["Autumn", "Spring", "Winter"])
+        self.assertEqual(self.request("/api/profiles", self.host)["cultivators"], ["Fern"])
+        people = self.request("/api/profiles?view=skills", self.user)
+        self.assertCountEqual([p["cultivator"] for p in people], ["Winter", "Winter", "Autumn", "Spring", ""])
+        sprout = next(s for s in data["seedlings"] if s["profile"]["cultivator"] == "Spring")
+        self.request("/api/seedlings", self.user, {"id": sprout["id"], "profile": {"name": "Bud"}})
+        self.request(route, self.user, {"previous": "Spring", "name": "", "remove": True})
+        self.assertEqual(self.request("/api/profiles", self.user)["cultivators"], ["Autumn", "Winter"])
+
     def test_skill_roster_private_and_demo_separate(self):
         self.create()
         url = "/api/profiles?view=skills"
@@ -109,7 +147,7 @@ class AccessTests(unittest.TestCase):
                   {"skill": "Gardening", "level": "0", "skillKey": "green"}]
         profile = {"name": "Fern", "skills": skills, "notes": "Do not include"}
         self.request("/api/seedlings", self.user, {"profile": profile})
-        self.assertEqual(self.request(url, self.user), [{"name": "Fern", "skills": skills}])
+        self.assertEqual(self.request(url, self.user), [{"name": "Fern", "skills": skills, "cultivator": ""}])
         self.assertEqual(self.request(url, self.host), [])
         self.assertEqual(self.request("/api/profiles", self.user)["seedlings"][0]["profile"]["skills"], skills)
         demo = self.request("/demo"+url, self.user)

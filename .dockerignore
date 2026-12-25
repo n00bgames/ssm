@@ -5,6 +5,9 @@
 !seed_web.py
 !dashboard.html
 !ssm_profiles.py
+!ssm_scan.py
+!scan.js
+!test_scan.py
 !ssm_demo.py
 !ssm_crafting.py
 !ssm_icons.py

@@ -88,16 +88,16 @@ function imageInput(){
 function checkFile(file){
   if(!file||file.size>5*1024*1024)throw Error('Choose an image up to 5 MiB.');
 }
-function pasteControl(input,area){
+function pasteControl(input,area,scan=false){
   const status=el('small');
   status.role='status';
   function choose(file){
-    checkFile(file);
+    if(!scan)checkFile(file);
     const transfer=new DataTransfer();
     transfer.items.add(new File([file],'pasted.'+file.type.split('/')[1],{type:file.type}));
     input.files=transfer.files;
     input.dispatchEvent(new Event('change',{bubbles:true}));
-    status.textContent='Image pasted. Review before submitting.';
+    status.textContent=scan?'':'Image pasted. Review before submitting.';
   }
   const paste=button('Paste image',async()=>{
     try{
@@ -227,13 +227,50 @@ function dashboard(){
   if(!state.allEntities.length)reports.append(note('Reports you can view will appear here. Open Societies or Businesses to manage imports.'));
   for(const s of profiles.seedlings.slice(0,6)){
     const item=link('','seedlings','entry');
-    item.append(seedPhoto(s),el('strong',s.profile.name),el('span','→'));
+    item.append(seedPhoto(s),el('strong',seedlingLabel(s.profile)),el('span','→'));
     roster.append(item);
   }
   if(!profiles.seedlings.length)roster.append(note('Save portraits, skills and schedules for your Seedlings.'));
   roster.append(link('Open Seedlings →','seedlings','more'));
   columns.append(panel('Report library',reports),panel('My Seedlings',roster));
   main.append(columns);
+}
+function cultivatorPanel(){
+  const list=el('div',undefined,'cultivators');
+  list.append(note('Save your SEED usernames here, then choose a Cultivator on each Seedling. Your SSM login stays the same.'));
+  async function save(data){
+    await post('/api/cultivators',data);
+    await refresh();
+  }
+  function editor(previous='',count=0){
+    const input=el('input');
+    input.maxLength=100;input.value=previous;input.placeholder='SEED username';
+    input.autocomplete='off';
+    const field=labeled(previous?'Cultivator':'New Cultivator',input);
+    const submit=button(previous?'Rename':'Add Cultivator',()=>save({previous,name:input.value}));
+    const controls=row(field,submit);
+    input.oninput=()=>{submit.disabled=!input.value.trim()||input.value.trim()===previous};
+    input.oninput();
+    if(previous){
+      const remove=button('Remove',()=>save({previous,name:'',remove:true}));
+      remove.disabled=count>0;
+      if(count)remove.title='Clear or reassign the Seedlings first.';
+      controls.append(remove);
+    }
+    return controls;
+  }
+  for(const name of profiles.cultivators){
+    const count=profiles.seedlings.filter(s=>s.profile.cultivator===name).length;
+    const item=el('div',undefined,'cultivatorEntry');
+    item.append(demoMode?el('strong',name):editor(name,count),
+      link(count+(count===1?' Seedling':' Seedlings')+' →','seedlings?'+new URLSearchParams({cultivator:name})));
+    list.append(item);
+  }
+  if(!demoMode){
+    list.append(editor());
+    if(profiles.cultivators.length)list.append(el('small','Renaming a Cultivator updates all its Seedlings. Only unused names can be removed.'));
+  }
+  return panel('Cultivators',list);
 }
 function account(){
   const box=el('section',undefined,'panel');
@@ -243,14 +280,14 @@ function account(){
   if(demoMode){
     box.append(row(photo(name),text),note('SkyGardener runs the apothecary in Willow Basin with two Seedlings.'));
     for(const b of profiles.businesses)box.append(row(profileLink(b.name,'business'),profileLink(b.society,'society')));
-    for(const s of profiles.seedlings)box.append(link(s.profile.name+' · '+s.profile.jobs[0].job,'seedlings','entry'));
-    $('user').replaceChildren(el('h2','Example player'),box);
+    for(const s of profiles.seedlings)box.append(link(seedlingLabel(s.profile)+' · '+s.profile.jobs[0].job,'seedlings','entry'));
+    $('user').replaceChildren(el('h2','Example player'),box,cultivatorPanel());
     return;
   }
   box.append(row(photo(name,profiles.avatar&&picture('avatar')),text),
     note('Upload, paste, or choose “Submit as user image” on a Seedling portrait. The Host reviews each new image. '+photoHint+'.'),
     uploader('avatar',profiles.avatar));
-  $('user').replaceChildren(el('h2','User'),box,link('Change password in Settings →','settings'));
+  $('user').replaceChildren(el('h2','User'),box,cultivatorPanel(),link('Change password in Settings →','settings'));
 }
 function businessOwner(name){
   const field=el('input'), select=el('select');
@@ -466,10 +503,10 @@ function seedPhoto(s){
 }
 function exportProfile(s){
   const url=URL.createObjectURL(new Blob([JSON.stringify(s.profile)],{type:'application/json'}));
-  const a=el('a');a.href=url;a.download=s.profile.name+'.json';a.click();
+  const a=el('a');a.href=url;a.download=seedlingLabel(s.profile)+'.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function roster(){
+function roster(query){
   const page=$('seedlings'), grid=el('div',undefined,'directoryGrid');
   const expanded=new Set([...page.querySelectorAll('.profileSchedule[open]')].map(d=>d.dataset.seedling));
   const input=el('input');input.type='file';input.accept='.json,application/json';
@@ -485,13 +522,13 @@ function roster(){
   };
   const add=button('+ New Seedling',()=>editSeedling(),'primary');
   page.replaceChildren(el('h2','Seedlings'),row(add,button('Import SSM profile (.json)',()=>input.click())),
-    note('Your profiles are private. The Host reviews submitted portraits. JSON exports include business names and omit portraits.'));
+    note('Your profiles are private. The Host reviews submitted portraits. JSON exports include Cultivator and business names and omit portraits.'));
   if(demoMode)page.replaceChildren(el('h2','Example Seedlings'),note('Expand Schedules to explore each Seedling’s week.'));
   const owned=profiles.businesses.filter(b=>b.mine);
   const businessList=el('div');
   for(const b of owned){
     const team=profiles.seedlings.flatMap(s=>s.profile.businesses.filter(t=>t.business===b.name)
-      .map(t=>[s.profile.name,t.role].filter(Boolean).join(' · ')));
+      .map(t=>[seedlingLabel(s.profile),t.role].filter(Boolean).join(' · ')));
     const item=el('div',undefined,'entry');
     const society=el('small');
     if(b.society)society.append(profileLink(b.society,'society'));
@@ -502,11 +539,37 @@ function roster(){
   if(!owned.length)businessList.append(note('Ask the Host to link a business to your account. You can then assign Seedlings and record their roles here.'));
   businessList.append(link(demoMode?'View businesses →':'Manage businesses →','businesses','more'));
   page.append(panel('My businesses',businessList));
+  const filter=el('select'), total=el('small');
+  total.role='status';
+  option(filter,'','All Cultivators');
+  for(const name of profiles.cultivators)option(filter,'name:'+name,name);
+  option(filter,'unassigned','Unassigned');
+  const selected=query.get('cultivator');
+  if(profiles.cultivators.includes(selected))filter.value='name:'+selected;
+  else if(query.has('unassigned'))filter.value='unassigned';
+  const controls=row(labeled('Filter by Cultivator',filter),total,
+    link(demoMode?'View Cultivators':'Manage Cultivators','user'));
+  controls.classList.add('cultivatorFilter');
+  page.append(controls);
+  function filterRoster(){
+    let count=0;
+    for(const card of grid.children){
+      card.hidden=Boolean(filter.value&&filter.value!==card.dataset.cultivator);
+      if(!card.hidden)count++;
+    }
+    total.textContent=count+' of '+grid.childElementCount+' Seedlings';
+  }
+  filter.onchange=()=>{
+    const search=filter.value==='unassigned'?'?unassigned=1':filter.value?'?'+new URLSearchParams({cultivator:filter.value.slice(5)}):'';
+    history.replaceState(null,'','#seedlings'+search);
+    filterRoster();
+  };
   for(const s of profiles.seedlings){
     const p=s.profile, card=el('section',undefined,'panel'), intro=el('div');
+    card.dataset.cultivator=p.cultivator?'name:'+p.cultivator:'unassigned';
     const bio=el('small',[p.age!=null?'Age '+p.age:'',p.stage].filter(Boolean).join(' · '));
     if(p.society)bio.append(bio.textContent?' · ':'',profileLink(p.society,'society'));
-    intro.append(el('strong',p.name),bio);
+    intro.append(el('strong',p.name),el('small','Cultivator · '+(p.cultivator||'Unassigned'),'cultivatorName'),bio);
     card.append(row(seedPhoto(s),intro));
     const review=imageStatus('seedling',s.id);
     if(review)card.append(review);
@@ -551,12 +614,13 @@ function roster(){
       location.hash='user';
     }));
     actions.append(button('Delete',async()=>{
-      if(!confirm('Delete '+p.name+' and its portrait?'))return;
+      if(!confirm('Delete '+seedlingLabel(p)+' and its portrait?'))return;
       await post('/api/seedlings/delete',{id:s.id});
       await refresh();
     },'bad'));
     card.append(actions);grid.append(card);
   }
+  filterRoster();
   page.append(grid);
 }
 function chooseSeedling(business){
@@ -565,7 +629,7 @@ function chooseSeedling(business){
   dialog.replaceChildren(title);
   for(const s of profiles.seedlings){
     if(!s.profile.businesses.some(b=>b.business===business)){
-      dialog.append(button(s.profile.name,()=>{dialog.close();editSeedling(s,business)}));
+      dialog.append(button(seedlingLabel(s.profile),()=>{dialog.close();editSeedling(s,business)}));
     }
   }
   dialog.append(button('+ New Seedling',()=>{dialog.close();editSeedling(null,business)},'primary'),
@@ -617,12 +681,25 @@ function skillEditor(entries,profile,catalog){
     line.append(preview,pickLabel,nameLabel,levelLabel,manualLevel,remove);
     list.append(line);
     rows.set(line,()=>{
-      if(picker.value!=='custom')return {skillKey:picker.value,skill:catalog.skills.get(picker.value).name,level:levels.value};
+      if(picker.value!=='custom')return {skillKey:picker.value,skill:catalog.skills.get(picker.value)?.name||'',level:levels.value};
       if(!selected&&entry.skillKey&&name.value===entry.skill&&level.value===entry.level)return entry;
       return {skill:name.value,level:level.value};
     });
   }
-  box.append(row(el('h3','Skills'),button('+ Add skill',()=>add())),
+  function scanSkills(){
+    const current=[...rows.values()].map(read=>read());
+    const key=e=>catalog?profileSkill(catalog,e)?.key:skillName(e.skill);
+    scanDialog('skills',current,selected=>{
+      const update=new Map(selected.map(e=>[key(e),e]));
+      if(update.size!==selected.length)throw Error('Select just one level per skill.');
+      if(current.filter(e=>!update.has(key(e))).length+update.size>200)throw Error('Limit of 200 skills per Seedling.');
+      for(const [line,read] of rows){
+        if(update.has(key(read()))){line.remove();rows.delete(line)}
+      }
+      for(const entry of selected)add(entry);
+    },catalog);
+  }
+  box.append(row(el('h3','Skills'),button('Scan skills',scanSkills),button('+ Add skill',()=>add())),
     el('small',choices.length?'Select a skill and its current level to compare recipes in Crafting.':
       'Catalog unavailable. You can still record skills manually.'),list);
   for(const entry of entries)add(entry);
@@ -687,7 +764,7 @@ function toBase64(file){
 }
 function editSeedling(s,business,scheduleOnly=false,selectedEvent){
   const dialog=$('editor'), form=el('form'), p=s?.profile||{}, profile=scheduleOnly?{...p}:{};
-  const title=el('h2',scheduleOnly?p.name+' · Scheduler':s?'Edit Seedling':'New Seedling');
+  const title=el('h2',scheduleOnly?seedlingLabel(p)+' · Scheduler':s?'Edit Seedling':'New Seedling');
   title.id='editorTitle';
   const file=imageInput(), preview=el('div'), fields={};
   let clear=false,url;
@@ -711,14 +788,24 @@ function editSeedling(s,business,scheduleOnly=false,selectedEvent){
   for(const entry of profiles.directory){
     option(entry.kind==='society'?societies:employers,entry.entity,entry.entity);
   }
-  basic.append(societies,employers);
-  for(const [key,label,limit] of [['name','Name',100],['age','Age'],['stage','Stage of life',80],['society','Society',256],['notes','Notes',4000]]){
+  const cultivators=el('datalist');
+  cultivators.id='seedlingCultivators';
+  for(const name of profiles.cultivators)option(cultivators,name,name);
+  basic.append(societies,employers,cultivators);
+  for(const [key,label,limit] of [['name','Name',100],['cultivator','Cultivator',100],['age','Age'],['stage','Stage of life',80],['society','Society',256],['notes','Notes',4000]]){
     const control=fields[key]=el(key==='notes'?'textarea':'input');
     if(key==='age'){control.type='number';control.step='any';control.min=0}
     else control.maxLength=limit;
     if(key==='name')control.required=true;
     if(key==='society')control.setAttribute('list',societies.id);
     control.value=p[key]??'';
+    if(key==='cultivator'){
+      control.setAttribute('list',cultivators.id);
+      control.placeholder='Choose or enter a SEED username';
+      control.autocomplete='off';
+      const selected=new URLSearchParams(location.hash.split('?')[1]).get('cultivator');
+      if(!s&&profiles.cultivators.includes(selected))control.value=selected;
+    }
     basic.append(labeled(label,control));
   }
   if(scheduleOnly)form.replaceChildren(title);
@@ -814,7 +901,7 @@ async function refresh(name,kind){
   }
   else if(current==='dashboard')dashboard();
   else if(current==='user')account();
-  else if(current==='seedlings')roster();
+  else if(current==='seedlings')roster(new URLSearchParams(query));
   else if(host){
     $('reviewPanel').hidden=false;
     $('showcasePanel').hidden=false;

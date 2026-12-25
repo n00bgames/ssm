@@ -10,10 +10,13 @@ FROM python:3.12-slim-bookworm AS runtime
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     SEED_REQUIRE_RUST=1 SEED_CORE_BIN=/usr/local/bin/seed-core
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*
+ENV OMP_THREAD_LIMIT=1
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 COPY ssm_profiles.py ssm_showcase.py ssm_delete.py charts.js sections.js sections.css ./
 COPY healthcare.js ssm_healthcare.py scheduler.js ./
+COPY ssm_scan.py scan.js test_scan.py ./
 COPY ssm_demo.py ssm_backup.py ./
 COPY ssm_crafting.py ssm_icons.py test_crafting.py crafting.js ./
 LABEL org.opencontainers.image.title="SEED Society Manager" org.opencontainers.image.source="https://github.com/n00bgames/ssm"

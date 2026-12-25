@@ -251,6 +251,14 @@ a.entry:hover,a.entry>:last-child{color:var(--sun);text-decoration:none}
 .directoryGrid .panel{margin:0;overflow-wrap:anywhere}
 .directoryGrid .row,.add .row{margin-block:14px}
 .directoryGrid .row:has(.photo),#user .row{align-items:center}
+.cultivators{max-width:720px;overflow-wrap:anywhere}
+.cultivatorEntry{padding:12px 0;border-bottom:1px solid var(--edge);margin-bottom:12px}
+.cultivatorEntry a{display:block;margin-top:6px;font-size:14px}
+#user .cultivators .row{align-items:end;gap:10px}
+.cultivators>small{display:block;margin-top:12px}
+.cultivatorFilter{align-items:center;margin:20px 0 12px}
+.cultivatorFilter .grow{max-width:340px}
+.cultivatorName{color:var(--sun);margin-block:4px;overflow-wrap:anywhere}
 .directoryGrid .entry{padding-top:0}
 summary{padding:14px 0;font-weight:600;cursor:pointer;overflow-wrap:anywhere}
 summary:hover,details[open]>summary{color:var(--sun)}
@@ -278,6 +286,15 @@ body:has(dialog[open]){overflow:hidden}
 .skillRow .grow:nth-last-child(-n+3){flex:1 1 106px}
 .saveBar{position:sticky;bottom:-24px;background:var(--panel);align-items:center;padding:14px 0;border-top:1px solid var(--edge)}
 .saveBar .bad{flex:1 1 180px}
+.scanDialog .row{margin-top:12px}
+.scanDialog .saveBar{bottom:-24px}
+.scanDialog .bad{margin:0;overflow-wrap:anywhere}
+.scanRow{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0;border-top:1px solid var(--edge)}
+.scanRow>input{width:18px;min-height:18px;margin:16px 6px 0 0;accent-color:var(--sun)}
+.scanRow>.grow{flex:1 1 92px;min-width:0}
+.scanRow>.grow:first-of-type{flex:3 1 175px}
+.scanRow>small{flex-basis:100%;margin-left:32px;overflow-wrap:anywhere}
+@media(max-width:760px){.scanDialog .saveBar{bottom:-16px}}
 @media(max-width:760px){
   .masthead{flex-wrap:wrap;gap:8px}
   h1 img{width:170px}

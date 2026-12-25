@@ -200,7 +200,22 @@ function scheduleEditor(entries,original,selected){
   const choices=['violet','amber','green','blue','rose'];
   const emptyDay=()=>!blocks.some(b=>repeatDays(b.day).includes(day)&&scheduleSpan(b));
   const main=el('div',undefined,'scheduleHeading');
-  main.append(el('h3','Schedules'),el('small','Repeating week · 24 hours'));
+  main.append(el('h3','Schedules'),button('Scan schedule',()=>{
+    if(!canLeave())return;
+    scanDialog('schedules',blocks,selected=>{
+      const additions=[];
+      for(const b of selected){
+        const duplicate=[...blocks,...additions].some(other=>other.activity===b.activity&&
+          repeatDays(other.day).includes(b.day)&&other.start===b.start&&other.end===b.end);
+        if(!duplicate)additions.push(b);
+      }
+      if(!additions.length)throw Error('These events are already scheduled.');
+      if(blocks.length+additions.length>200)throw Error('Limit of 200 events per Seedling.');
+      blocks.push(...additions);
+      select(additions[0]);
+      viewport.scrollTop=Math.max(0,scheduleSpan(active).start-1)*track.firstElementChild.offsetHeight;
+    });
+  }),el('small','Repeating week · 24 hours'));
   box.append(main,days,grid,other);
   grid.append(calendar,aside);
   viewport.append(track);
