@@ -1,7 +1,12 @@
 """Host-selected aggregates for sign-in and signed-in entity profiles."""
+import base64
+from functools import lru_cache
+import io
 import json
 import math
 import threading
+
+from PIL import Image
 
 from ssm_auth import AuthError, scope
 
@@ -16,6 +21,20 @@ LABELS = {
     "WealthBusinesses": "Business wealth", "WealthSeedlings": "Seedling wealth",
     "WealthTreasury": "Treasury wealth",
 }
+
+
+@lru_cache(maxsize=16)
+def logo_preview(picture):
+    """Cache by approved bytes so replacements are visible at the next visit."""
+    try:
+        with Image.open(io.BytesIO(picture), formats=("PNG",)) as image:
+            image.thumbnail((160, 160), Image.Resampling.LANCZOS)
+            image.info.clear()
+            output = io.BytesIO()
+            image.save(output, "PNG")
+            return base64.b64encode(output.getvalue()).decode("ascii")
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
 
 
 def aggregate(db, entity, kind):
@@ -121,5 +140,13 @@ class Showcase:
         for entity, kind, selected in db.execute("SELECT * FROM showcase ORDER BY random()"):
             metrics = self.selected(db, entity, kind, selected)
             if metrics:
-                return {"entity": entity, "kind": kind, "metrics": metrics}
+                result = {"entity": entity, "kind": kind, "metrics": metrics}
+                # Only the chosen entry can publish a preview. Never use the review queue.
+                row = db.execute("""SELECT picture FROM society_logos WHERE entity=? AND ?='society'
+                                    UNION ALL
+                                    SELECT picture FROM business_logos WHERE entity=? AND ?='business'""",
+                                 (entity, kind, entity, kind)).fetchone()
+                if row and (preview := logo_preview(row[0])):
+                    result["logo"] = preview
+                return result
         return {}
