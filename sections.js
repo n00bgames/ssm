@@ -1001,10 +1001,10 @@ function artBrief(s){
     [/avestivus|festival|holiday pole/,'A bare metal festival pole surrounded by small parcels, a solitary snowman standing guard in a snowy village square, festive winter twilight'],
     [/snow|blizzard/,'Fresh snow dusting a terraced settlement, boot prints leading across the snow, a little yellow hovering cargo drone leaving no trail, apricot dawn'],
     [/copper pipe/,'Inside a freight depot, neat bundles of drawn copper pipes with circular ends facing the foreground, a lone worker inspecting cargo, brushed steel and copper reflections'],
-    [/ore|mine\b/,'A hopper full of iridescent golden chalcopyrite ore at a quarry, a compact loader and distant ore-processing towers'],
+    [/\b(?:ore|mine|mining|quarry|chalcopyrite)\b/,'A hopper full of iridescent golden chalcopyrite ore at a quarry, a compact loader and distant ore-processing towers'],
     [/ingot|copper plate/,'Stacks of copper stock in a machine shop, heavy rollers and worn metal benches, amber light on polished edges'],
     [/rubber/,'Three small industrial rubber rolls on a cargo pallet, a curious neighbour peering around the warehouse door, subtle visual humour'],
-    [/jobs?|vacanc|employment/,'Adult settlers in colourful work jackets arriving at a workshop at shift change, small groups talking under a covered walkway, green rooftops beyond'],
+    [/\bjobs?\b|vacanc|employment|\bopenings\b|hiring/,'Adult settlers in colourful work jackets arriving at a workshop at shift change, small groups talking under a covered walkway, green rooftops beyond'],
     [/health|clinic|hospital/,'A sunlit neighbourhood clinic with rounded windows, orderly treatment bays and a medic in teal scrubs'],
   ];
   const scene=scenes.find(([pattern])=>pattern.test(subject))?.[1]||
