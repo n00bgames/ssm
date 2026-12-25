@@ -7,6 +7,9 @@
 !ssm_profiles.py
 !ssm_scan.py
 !ssm_newsroom.py
+!ssm_editorial.py
+!editorial_worker.py
+!test_editorial.py
 !ssm_pitches.py
 !test_newsroom.py
 !scan.js

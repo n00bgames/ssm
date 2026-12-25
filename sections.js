@@ -994,15 +994,157 @@ function editSeedling(s,business,scheduleOnly=false,selectedEvent){
   dialog.scrollTop=0;
 }
 
+function artBrief(s){
+  const prompt=el('details'),subject=(s.headline+' '+s.body).toLowerCase();
+  prompt.append(el('summary','Forge Neo · Art direction'));
+  const scenes=[
+    [/avestivus|festival|holiday pole/,'A bare metal festival pole surrounded by small parcels, a solitary snowman standing guard in a snowy village square, festive winter twilight'],
+    [/snow|blizzard/,'Fresh snow dusting a terraced settlement, boot prints leading across the snow, a little yellow hovering cargo drone leaving no trail, apricot dawn'],
+    [/copper pipe/,'Inside a freight depot, neat bundles of drawn copper pipes with circular ends facing the foreground, a lone worker inspecting cargo, brushed steel and copper reflections'],
+    [/\b(?:ore|mine|mining|quarry|chalcopyrite)\b/,'A hopper full of iridescent golden chalcopyrite ore at a quarry, a compact loader and distant ore-processing towers'],
+    [/ingot|copper plate/,'Stacks of copper stock in a machine shop, heavy rollers and worn metal benches, amber light on polished edges'],
+    [/rubber/,'Three small industrial rubber rolls on a cargo pallet, a curious neighbour peering around the warehouse door, subtle visual humour'],
+    [/\bjobs?\b|vacanc|employment|\bopenings\b|hiring/,'Adult settlers in colourful work jackets arriving at a workshop at shift change, small groups talking under a covered walkway, green rooftops beyond'],
+    [/health|clinic|hospital/,'A sunlit neighbourhood clinic with rounded windows, orderly treatment bays and a medic in teal scrubs'],
+  ];
+  const scene=scenes.find(([pattern])=>pattern.test(subject))?.[1]||
+    'Environmental editorial illustration about '+s.headline.slice(0,120)+', a candid moment in a lived-in settlement';
+  const presets=[
+    ['DreamShaper XL v2.1 Turbo','DPM++ SDE',6,2,'Stylised 3D editorial illustration, gently exaggerated proportions, soft bounced light'],
+    ['Juggernaut XL Ragnarok','DPM++ 2M',30,4,'Documentary photography, 35mm lens, natural light, realistic materials']
+  ];
+  const pick=el('select'),positive=el('textarea'),negative=el('textarea'),settings=note('');
+  pick.setAttribute('aria-label','Art model');
+  presets.forEach(([name],i)=>pick.add(new Option(name,String(i))));
+  function set(){
+    const [,sampler,steps,cfg,style]=presets[Number(pick.value)];
+    positive.value=scene+'. '+style+'. Avesta, optimistic frontier science fiction, modular low-rise architecture, moss green and warm ochre, wide cinematic composition, one clear subject, no visible lettering.';
+    settings.textContent='1216 × 832 · '+sampler+' · Karras · '+steps+' steps · CFG '+cfg+' · Seed '+(121700+s.id);
+  }
+  pick.onchange=set;set();
+  negative.value='text, lettering, labels, signs, logo, watermark, newsprint, page layout, interface, captions, collage, illegible symbols';
+  function field(name,input){
+    const label=el('label',name);
+    input.rows=input===positive?5:2;
+    const copy=button('Copy '+name.toLowerCase(),async()=>{await navigator.clipboard.writeText(input.value);copy.textContent='Copied'});
+    input.oninput=()=>copy.textContent='Copy '+name.toLowerCase();
+    label.append(input);
+    prompt.append(label,copy);
+  }
+  prompt.append(pick,settings);
+  field('Prompt',positive);field('Negative prompt',negative);
+  return prompt;
+}
+
+async function pressPreview(id,page){
+  const data=await api('/api/admin/editorial/proof');
+  if(id!==routeId)return;
+  const paper=el('div',undefined,'editionProof');
+  const title=el('div','The Avesta Dispatch','paperName'),strap=el('div','INDEPENDENT PRESS    /    AVESTA    /    ISSUE 01','paperStrap');
+  const edit=node=>{node.contentEditable='plaintext-only';return node};
+  paper.append(edit(strap),edit(title));
+  if(!data.stories.length){page.append(note('No stories to preview. Select a draft on the editorial desk.'));return}
+  page.append(note((data.selected?'Your selections':'Sample proof from recommendations · No selections yet')+
+    ' · Edit the masthead or copy directly. Photos and changes stay in this preview until you leave. Print or save a PDF before switching tabs.'),
+    button('Print / Save PDF',()=>window.print()),paper);
+  for(const s of data.stories){
+    const story=el('div',undefined,'printStory'),art=el('input'),image=el('img'),caption=el('div','Illustration · Add credit','paperCaption');
+    art.type='file';art.accept='image/png,image/jpeg,image/webp';
+    art.setAttribute('aria-label','Choose artwork for '+s.headline);
+    image.hidden=caption.hidden=true;
+    art.onchange=()=>{
+      const file=art.files[0];
+      if(!file)return;
+      if(!['image/png','image/jpeg','image/webp'].includes(file.type))return problem(Error('Choose a PNG, JPEG or WebP image.'));
+      const url=URL.createObjectURL(file);
+      image.onload=()=>{URL.revokeObjectURL(url);image.hidden=caption.hidden=false};
+      image.onerror=()=>{URL.revokeObjectURL(url);problem(Error('Image unavailable.'))};
+      image.src=url;
+    };
+    const controls=row(art,button('Remove art',()=>{image.hidden=caption.hidden=true;art.value=''}),
+      button('Make lead',()=>title.after(story)));
+    controls.classList.add('proofTools');
+    story.append(controls,el('div',s.beat,'paperBeat'),edit(el('div',s.headline,'paperHeadline')),
+      edit(el('div','By '+s.byline,'paperByline')),image,edit(caption),edit(el('div',s.body,'paperCopy')));
+    paper.append(story);
+  }
+}
+
+async function editorialPage(id,params){
+  const path='/api/admin/editorial',page=$('newsroom');
+  const mode=params.get('tab')||'desk',offset=Math.max(0,Number(params.get('offset'))||0);
+  const tabs=[['desk','Editorial desk'],['press','Press preview'],['staff','Staff & memory'],['sources','Inbox'],['archive','Archive']];
+  const menu=row(el('h2','Newsroom'),...tabs.map(([key,label])=>link(label,'newsroom?tab='+key)),
+    button('Refresh',()=>refresh()));
+  menu.querySelectorAll('a')[Math.max(0,tabs.findIndex(t=>t[0]===mode))].setAttribute('aria-current','page');
+  page.replaceChildren(menu);
+  if(mode==='press')return pressPreview(id,page);
+  if(['sources','archive'].includes(mode))return newsroomPage(id,mode==='archive',params.get('before'));
+  const data=await api(path+'?offset='+offset);
+  if(id!==routeId)return;
+  const people=Object.fromEntries(data.staff.map(p=>[p.id,p]));
+  if(mode==='staff'){
+    page.append(note('Private notebooks · Each writer remembers their own work. The editor sees all beats. Your notes guide future assignments.'));
+    const grid=el('div',undefined,'staffGrid');
+    for(const person of data.staff){
+      const card=el('article'),details=el('details'),memo=el('textarea');
+      card.append(el('small',person.beat),el('h3',person.name),el('p',person.voice));
+      details.append(el('summary','Recent coverage ('+person.previous.length+')'));
+      for(const p of person.previous){
+        details.append(el('strong',p.headline),note(p.excerpt+' · Editor '+p.verdict+' · Publisher '+p.decision));
+      }
+      memo.value=person.note;memo.rows=3;memo.maxLength=1200;
+      memo.placeholder='What should '+person.name.split(' ')[0]+' remember?';
+      memo.setAttribute('aria-label',person.name+' notebook');
+      const save=button('Save note',async()=>{
+        await post(path,{staff:person.id,note:memo.value});save.textContent='Saved';
+      });
+      memo.oninput=()=>save.textContent='Save note';
+      card.append(details,memo,save);
+      grid.append(card);
+    }
+    page.append(grid);return;
+  }
+  page.append(note('Private drafts · '+people.editor.name+' reviews every story. Only you choose what goes in the paper. Selecting a draft keeps it private.'));
+  if(!data.stories.length)page.append(note('No drafts on this page. The local worker checks for new material every three minutes.'));
+  const names={shortlist:'Recommended',hold:'Needs verification',pass:'Passed over',
+    selected:'Selected',rejected:'Rejected',pending:'Pending'};
+  for(const s of data.stories){
+    const author=people[s.reporter],card=el('article',undefined,'editorialStory '+s.verdict);
+    const text=el('p',s.body,'wireText'),evidence=el('details'),heading=el('h3',s.headline);
+    const label=s.decision==='pending'?names[s.verdict]:'Publisher · '+(s.decision==='hold'?'On hold':names[s.decision]);
+    card.append(row(el('strong',label),el('span',author.name+' · '+author.beat),el('small','#'+s.id+' · '+s.written+' UTC')),
+      heading,text);
+    const review=el('div',undefined,'editorNote');
+    review.append(el('strong',people.editor.name+' · '+names[s.verdict]),el('p',s.reason));
+    evidence.append(el('summary','Check source · '+s.source),el('p',s.evidence,'wireText'));
+    const copy=button('Copy story',async()=>{
+      await navigator.clipboard.writeText(s.headline+'\nBy '+author.name+'\n\n'+s.body);copy.textContent='Copied';
+    });
+    const actions=row();
+    for(const [decision,title] of [['selected','Select for paper'],['hold','Hold'],['rejected','Reject'],['pending','Reopen']]){
+      if(decision===s.decision)continue;
+      actions.append(button(title,async()=>{
+        await post(path,{id:s.id,decision});
+        if(id===routeId)await refresh();
+      }));
+    }
+    actions.append(copy);
+    card.append(review,evidence,artBrief(s),actions);
+    page.append(card);
+  }
+  const pager=row();
+  if(offset)pager.append(link('← Previous','newsroom?offset='+Math.max(0,offset-12)));
+  if(data.more)pager.append(link('Next →','newsroom?offset='+(offset+12)));
+  page.append(pager);
+}
+
 async function newsroomPage(id,archive,before=''){
   const path='/api/admin/newsroom';
   const data=await api(path+'?archive='+Number(archive)+(before?'&before='+before:''));
   if(id!==routeId)return;
   const page=$('newsroom');
-  const menu=row(el('h2','Newsroom'),link('Inbox','newsroom'),link('Archive','newsroom?archive=1'),
-    button('Refresh',()=>refresh()));
-  menu.querySelectorAll('a')[Number(archive)].setAttribute('aria-current','page');
-  page.replaceChildren(menu,note('Private sources · Host only. Check scanned text against the original pages before quoting.'));
+  page.append(note('Private sources · Host only. Check scanned text against the original pages before quoting.'));
   if(data.ideas.length){
     const leads=el('div',undefined,'wireLeads');
     page.append(el('h3','From the SSM datafeed'),note('Drafts for review · Anonymous freight totals and selected local metrics. Refreshed from your reports.'),leads);
@@ -1050,7 +1192,7 @@ async function newsroomPage(id,archive,before=''){
     }));
     page.append(card);
   }
-  if(data.more)page.append(link('Older sources →','newsroom?archive='+Number(archive)+'&before='+data.items.at(-1).id));
+  if(data.more)page.append(link('Older sources →','newsroom?tab='+(archive?'archive':'sources')+'&before='+data.items.at(-1).id));
 }
 
 async function refresh(name,kind){
@@ -1087,7 +1229,8 @@ async function refresh(name,kind){
   $('newsroom').replaceChildren();
   if(current==='newsroom'&&host){
     const params=new URLSearchParams(query);
-    return newsroomPage(id,params.get('archive')==='1',params.get('before'));
+    if(params.get('archive')==='1')params.set('tab','archive');
+    return editorialPage(id,params);
   }
   if(current==='crafting'){
     preferred=undefined;
