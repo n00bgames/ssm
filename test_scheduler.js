@@ -43,3 +43,34 @@ test('daily and weekday events span whole hours, allow midnight endpoints and sh
   assert.deepEqual(hours('Monday'),[[0,1,1],[23,24,1]]);
   assert.deepEqual(hours('Tuesday'),[[0,1,1]]);
 });
+
+test('single event repeats only on selected weekdays and can switch to every tau and back',()=>{
+  const b={day:'Wednesday',start:'4',end:'9'};
+  const toggle=day=>{b.day=api.toggleRepeat(b.day,day)};
+  toggle('Friday');toggle('Monday');
+  assert.equal(b.day,'Monday, Wednesday, Friday');
+  assert.equal(api.repeatLabel(b.day),'Mon, Wed, Fri');
+  assert.equal(api.layoutDay([b],'Wednesday')[0].block,b);
+  assert.equal(api.layoutDay([b],'Tuesday').length,0);
+  b.end='11';
+  assert.equal(api.layoutDay([b],'Friday')[0].end,11);
+  toggle('Monday');toggle('Wednesday');toggle('Friday');
+  assert.equal(b.day,'Friday');
+  toggle('Daily');
+  assert.equal(api.layoutDay([b],'Sunday').length,1);
+  toggle('Tuesday');
+  assert.equal(b.day,'Tuesday');
+  assert.deepEqual(plain(api.repeatDays('Weekend after lunch')),[]);
+  assert.equal(api.repeatDays('Every tau').length,7);
+});
+
+test('zero secondary IDs show a single wildcard without guessing the field',()=>{
+  const blank={...p,skillId:0,resourceId:0,threshold:-1};
+  const names={'activityTagId:30':'Seek Treatment','needId:10':'Example'};
+  assert.equal(api.priorityText(blank,names),'Seek Treatment / Anything');
+  assert.equal(api.priorityText({...blank,activityTagId:0},names),'Anything');
+  assert.equal(api.priorityText({...blank,needId:10},names),'Seek Treatment / Need · Example');
+  const data={priorities:[blank,{...blank,activityTagId:52}]};
+  const escaped=JSON.stringify(data,null,2).split('\n').join('\\\n&#x20;');
+  assert.deepEqual(plain(api.parseScheduleBlock(escaped)),data.priorities);
+});

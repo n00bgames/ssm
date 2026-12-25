@@ -14,13 +14,13 @@
 .dayTrack{--hour:44px;--gutter:56px;position:relative;padding-bottom:2px}
 .dayTrack .hourSlot{display:flex;width:100%;height:var(--hour);justify-content:start;align-items:start;border-radius:0;border:0;border-top:1px solid var(--edge);background:transparent;padding:4px;color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
 .dayTrack .hourSlot:hover,.dayTrack .hourSlot:focus-visible{background:var(--raised);color:var(--sun)}
-.scheduler [data-color=violet]{--tint:#cc91ff}
-.scheduler [data-color=amber]{--tint:#ffb74c}
-.scheduler [data-color=green]{--tint:#67dda4}
-.scheduler [data-color=blue]{--tint:#7bcfff}
-.scheduler [data-color=rose]{--tint:#ff98b1}
-.dayTrack .eventTile{position:absolute;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:5px;border-radius:10px;border:1px solid color-mix(in srgb,var(--tint) 35%,transparent);border-left:4px solid var(--tint);color:var(--tint);background:color-mix(in srgb,var(--tint) 13%,var(--panel));padding:8px 11px;text-align:left;overflow:hidden}
-.dayTrack .eventTile:is(:hover,[aria-pressed=true]){border-color:var(--tint);background:color-mix(in srgb,var(--tint) 22%,var(--panel))}
+:is(.scheduler,.weeklyView) [data-color=violet]{--tint:#cc91ff}
+:is(.scheduler,.weeklyView) [data-color=amber]{--tint:#ffb74c}
+:is(.scheduler,.weeklyView) [data-color=green]{--tint:#67dda4}
+:is(.scheduler,.weeklyView) [data-color=blue]{--tint:#7bcfff}
+:is(.scheduler,.weeklyView) [data-color=rose]{--tint:#ff98b1}
+.eventTile{position:absolute;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:5px;border-radius:10px;border:1px solid color-mix(in srgb,var(--tint) 35%,transparent);border-left:4px solid var(--tint);color:var(--tint);background:color-mix(in srgb,var(--tint) 13%,var(--panel));padding:8px 11px;text-align:left;overflow:hidden}
+.eventTile:is(:hover,[aria-pressed=true]){border-color:var(--tint);background:color-mix(in srgb,var(--tint) 22%,var(--panel))}
 .eventTile>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .eventTile strong{font-size:14px}
 .eventTile small{color:var(--text);font-size:12px}
@@ -31,8 +31,28 @@
 .eventPane :is(input,textarea,select){width:100%;background:var(--panel);padding:7px 9px;min-height:36px}
 .eventPane textarea{font:12px/1.5 monospace}
 .eventPane small:empty{display:none}
-.timeFields,.idLine{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:8px}
-.idLine{grid-template-columns:repeat(2,minmax(0,1fr));margin:10px 0}
+.timeFields,.idLine{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.idLine{margin:10px 0}
+.secondaryChoices{margin:12px 0 4px;min-width:0;padding:6px 12px;border:1px solid var(--edge);border-radius:12px}
+.secondaryChoices legend{font-size:14px;font-weight:600;padding:0 5px}
+.repeatDays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.repeatDays button{padding:6px 0;border-radius:9px;font-size:12px}
+.repeatDays button:last-child{grid-column:1/-1}
+.repeatDays [aria-pressed=true]{background:var(--sun);color:var(--bg);border-color:transparent}
+.directoryGrid>.panel:has(>.profileSchedule[open]){grid-column:1/-1}
+.weekScroll{overflow:auto;margin:12px 0 16px;border:1px solid var(--edge);border-radius:12px;background:var(--field);scrollbar-width:thin}
+.weekGrid{--hour:30px;display:grid;grid-template-columns:58px repeat(7,minmax(118px,1fr));min-width:884px;font-variant-numeric:tabular-nums}
+.weekHead{display:block;text-align:center;font-size:13px;background:var(--raised);padding:12px 0;border-right:1px solid var(--edge)}
+.weekHead:first-child,.weekHours{position:sticky;left:0;z-index:1}
+.weekHours{background:var(--panel);color:var(--muted);font-size:12px}
+.weekHours span{display:block;height:var(--hour);padding-top:5px;text-align:center;border-top:1px solid var(--edge)}
+.weekColumn{position:relative;border-left:1px solid var(--edge);background:repeating-linear-gradient(var(--edge) 0 1px,transparent 1px var(--hour))}
+.weekColumn:nth-last-child(-n+2){background-color:#ffffff04}
+.weekColumn .eventTile{min-height:0;gap:2px;border-radius:6px;padding:3px 6px;border-left-width:3px;line-height:18px}
+.weekColumn .eventTile strong{font-size:12px}
+.weekColumn .eventTile small{font-size:11px}
+.eventList>strong{display:block;margin:10px 0}
+.eventList ol{color:var(--muted);margin:4px 0 14px}
 .idLine label:only-child{grid-column:1/-1}
 .blockColors{display:flex;gap:8px}
 .blockColors button{background:var(--tint);border:3px solid var(--field);padding:0;width:23px;min-height:23px}
@@ -48,8 +68,7 @@
   .eventExtras{grid-template-columns:minmax(0,1fr)}
   .eventPane{max-height:none;overscroll-behavior:auto;padding:12px}
   .dayScroll{overscroll-behavior:auto}
-  .timeFields{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .timeFields label:first-child{grid-column:1/-1}
+  .repeatDays{gap:3px}
   .weekDays{gap:1px}
   .weekDays button{font-size:12px}
   .scheduler .eventPane .row button{flex:0 1 auto}
