@@ -593,6 +593,7 @@ async function refresh(name,kind){
     state.rawQuery='';state.rawTable='';
     if($('editor').open)$('editor').close();
     if($('deleteDialog').open)$('deleteDialog').close();
+    if($('chartDialog').open)$('chartDialog').close();
   }
   for(const a of sections){
     if(a===active)a.setAttribute('aria-current','page');

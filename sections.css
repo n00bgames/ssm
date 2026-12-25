@@ -7,6 +7,37 @@
 .reviewCard img{display:block;width:100%;height:250px;object-fit:contain;background:var(--field);margin:14px 0;border-radius:10px}
 .chartLegend{display:flex;align-items:center;justify-content:flex-end;gap:10px;color:#86ddff;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;margin:8px 0 0}
 .meanScale{height:5px;width:120px;border-radius:4px}
+.chartLegend{flex-wrap:wrap}
+.chartLegend small{margin-right:auto;font-size:12px;font-weight:400}
+.chartFrame{position:relative;font-variant-numeric:tabular-nums;margin-top:10px}
+.chartFrame canvas{cursor:crosshair}
+.dayGuide{position:absolute;pointer-events:none;top:0;bottom:32px;width:1px;background:#faf7e863}
+.dayGuide i{position:absolute;left:0;transform:translate(-50%,-50%);width:10px;height:10px;border-radius:50%;background:var(--panel);border:2px solid var(--sun)}
+.pointTip{pointer-events:none;position:absolute;bottom:36px;z-index:3;width:min(336px,100%);padding:9px 14px;border:1px solid var(--field-edge);background:#20201ffb;border-radius:12px;box-shadow:0 6px 22px #0005;font-size:13px;line-height:1.25}
+.pointHeading,.flowSummary,.paymentLine{display:flex;align-items:baseline;gap:4px 12px;justify-content:space-between}
+.pointHeading,.flowSummary{flex-wrap:wrap;margin-bottom:6px}
+.pointHeading strong{color:var(--sun)}
+.pointHeading span{font-weight:650}
+.pointHeading small{width:100%}
+.flowSummary{font-size:12px}
+.paymentLine{border-top:1px solid var(--edge);padding:5px 0}
+.pointTip .paymentLine{padding:3px 0}
+.paymentLine>div{min-width:0;overflow-wrap:anywhere}
+.paymentLine strong{white-space:nowrap}
+.paymentLine small,.paymentLine span{display:block}
+.pointTip .paymentLine span,.pointTip .paymentLine small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pointTip .paymentList>small{display:block;color:var(--sun);margin-top:4px}
+#chartDialog{width:min(650px,96vw);font-variant-numeric:tabular-nums}
+#chartDialog>.row{align-items:center;justify-content:space-between;margin-bottom:14px}
+#chartTitle{overflow-wrap:anywhere;margin:0;flex:1 1 160px}
+#chartDialog .paymentLine{padding:11px 2px}
+#chartDialog .dayPayments{max-height:52dvh;overflow:auto;margin-block:12px}
+#chartDialog .flowSummary{font-size:14px}
+@media(max-width:580px){
+  .chartLegend small{flex-basis:100%}
+  .pointTip{padding:9px;font-size:12px}
+  .pointTip .paymentLine small{display:none}
+}
 .deleteLink{background:transparent;border:1px solid transparent;padding:5px 10px;min-height:32px;color:var(--loss);font-size:13px}
 .directoryGrid .deleteLink{display:block;margin:14px 0 0 auto}
 .deleteLink:hover:not(:disabled){border-color:var(--loss)}

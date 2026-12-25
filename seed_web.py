@@ -10,7 +10,7 @@ import sqlite3
 from urllib.parse import parse_qs, urlparse
 import zipfile
 
-from seed_analytics import connect, entities, import_zip, stats, browse, cols
+from seed_analytics import connect, entities, import_zip, stats, browse, cols, chart_transactions
 from seed_native import native_path
 import ssm_auth as auth
 import ssm_update
@@ -157,7 +157,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 self.js({"error": "Unable to process the request."}, 500)
 
         def read_api(self, db, user, path, p):
-            if path in ("/sections.js", "/sections.css"):
+            if path in ("/sections.js", "/sections.css", "/charts.js"):
                 mime = "text/javascript" if path.endswith(".js") else "text/css"
                 return self.send((ROOT / path[1:]).read_bytes(), mime + "; charset=utf-8")
             if path == "/api/profiles":
@@ -172,6 +172,14 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 rights = auth.permissions(db, user)
                 return self.js([item for item in entities(db) if user["role"] == "host" or
                                 "reports.view" in rights.get((item["entity"], item["entity_kind"]), set())])
+            if path == "/api/chart-transactions":
+                # Permissions, totals and page rows must share a single database snapshot.
+                with db:
+                    db.execute("BEGIN")
+                    name, kind = auth.require(db, user, "reports.view", p["entity"], p["kind"])
+                    result = chart_transactions(db, name, kind, int(p["day"]), p["metric"],
+                                                int(p.get("offset", 0)))
+                return self.js(result)
             if path in ("/api/analytics", "/api/rows", "/api/export"):
                 name, kind = auth.require(db, user, "reports.view", p["entity"], p["kind"])
                 start = int(p["start"]) if p.get("start") else None

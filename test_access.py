@@ -356,6 +356,55 @@ class AccessTests(unittest.TestCase):
             self.assertFalse(self.request(url, self.host)["available"])
             self.request(url, self.host, {"target": "b"*40}, 400)
 
+    def test_chart_transactions_scope_and_reconciliation(self):
+        self.create()
+        base = "/api/chart-transactions?entity=Oak&kind=business&day=100&metric="
+        self.request(base+"income", status=401)
+        self.request("/charts.js", status=401)
+        self.assertIn(b"dayTicks", self.request("/charts.js", self.user))
+        self.rule("role:citizen", "business", {"reports.post": "allow"})
+        self.request(base+"net", self.user, status=403)
+        self.rule("role:citizen", "business", {"reports.view": "allow"})
+        self.request(base.replace("business", "society")+"net", self.user, status=403)
+        self.request(base+"unknown", self.host, status=400)
+        self.request(base+"income&offset=-1", self.host, status=400)
+        self.request(base.replace("day=100", "day=-1")+"net", self.host, status=400)
+        self.request("/api/import?entity=Oak&kind=business&filename=next-day101.zip",
+                     self.host, later(101, 100))
+        # Two identical sales and a revision at the older export's last hour.
+        for metric in ("income", "events", "net", "closing_balance"):
+            result = self.request(base+metric, self.user)
+            self.assertEqual((result["count"], result["income"], result["expenditure"]), (3, 13, 0))
+            self.assertEqual([r["amount"] for r in result["items"]], [5, 5, 3])
+            self.assertEqual(result["items"][0]["resource"], "Widget")
+        self.assertEqual(self.request(base+"expenditure", self.user)["items"], [])
+        next_day = base.replace("day=100", "day=101")
+        self.assertEqual(self.request(next_day+"income", self.user)["count"], 0)
+        wage = self.request(next_day+"expenditure", self.user)
+        self.assertEqual(wage["expenditure"], 4)
+        self.assertEqual(wage["items"][0]["recipient"], "Worker")
+        self.rule("role:citizen", "business", {"reports.view": "deny"})
+        self.request(next_day+"income", self.user, status=403)
+
+    def test_chart_day_boundaries_and_paging(self):
+        self.create()
+        amounts = list(range(1, 29))
+        tx = [(4823, 200, "in", n, "Sale", "Buyer", "Shop", "", "", "completed") for n in amounts]
+        tx += [(4800, 200, "out", 10, "Wage", "Shop", "Clerk", "", "", "completed"),
+               (4824, 201, "in", 8, "Sale", "Buyer", "Shop", "", "", "completed")]
+        data = archive({"transactions": tx, "categories": [("Wage", 0, 10), ("Sale", sum(amounts)+8, 0)],
+                        "balance": [(4800, 200, 90, 0, 10), (4823, 200, 496, 406, 0), (4824, 201, 504, 8, 0)]})
+        self.request("/api/import?entity=Oak&kind=society&filename=page-day201.zip", self.host, data)
+        path = "/api/chart-transactions?entity=Oak&kind=society&day=200&metric="
+        first = self.request(path+"closing_balance", self.host)
+        second = self.request(path+"closing_balance&offset=25", self.host)
+        self.assertEqual((first["count"], first["income"], first["expenditure"]), (29, 406, 10))
+        self.assertEqual(len(first["items"]), 25)
+        self.assertEqual([r["amount"] for r in first["items"]+second["items"]],
+                         sorted(amounts+[10], reverse=True))
+        self.assertEqual(self.request(path+"expenditure", self.host)["count"], 1)
+        self.assertEqual(self.request(path+"income", self.host)["count"], 28)
+
     def test_view_scope_and_overrides(self):
         self.create()
         self.assertEqual(self.request("/api/entities", self.user), [])

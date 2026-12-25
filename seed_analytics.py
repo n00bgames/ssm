@@ -207,6 +207,31 @@ def stats(db,entity,kind,start=None,end=None):
         "deaths":q("SELECT cause,need,SUM(count) count FROM deaths WHERE {w} GROUP BY cause,need"),
         "needs_latest":latest_group("needs"),"skills_latest":latest_group("skills"),"mood_latest":latest_group("mood_reasons"),"wealth_latest":latest_group("wealth_strata"),
         "resource_flows":resources,"resource_flow_summary":flow_summary,"stock_latest":stock}}
+
+
+def chart_transactions(db, entity, kind, day, metric, offset=0):
+    """Page through the same reconciled transactions used for a daily finance point."""
+    if metric not in ("income", "expenditure", "net", "events", "closing_balance"):
+        raise ValueError("Unknown finance metric.")
+    if day < 0 or offset < 0:
+        raise ValueError("Invalid day or page.")
+    # Use the indexed hour range. Imports enforce sim_day == sim_hour // 24.
+    where = "entity=? AND entity_kind=? AND sim_hour BETWEEN ? AND ?"
+    params = [entity, kind, day * 24, day * 24 + 23]
+    if metric in ("income", "expenditure"):
+        where += " AND direction=?"
+        params.append("in" if metric == "income" else "out")
+    count, income, expense = db.execute(f"""SELECT COUNT(*),
+        SUM(CASE WHEN direction='in' THEN amount ELSE 0 END),
+        SUM(CASE WHEN direction='out' THEN amount ELSE 0 END)
+        FROM transactions WHERE {where}""", params).fetchone()
+    # Stable tie breaks retain distinct occurrences of identical payments across pages.
+    items = records(db, f"""SELECT sim_hour,direction,amount,category,sender,recipient,
+        resource,resource_amount,status FROM transactions WHERE {where}
+        ORDER BY amount DESC,sim_hour,report_id,ordinal LIMIT 25 OFFSET ?""", (*params, offset))
+    return {"count": count, "income": income or 0, "expenditure": expense or 0, "items": items}
+
+
 def browse(db,entity,kind,table,start=None,end=None,query="",limit=200,offset=0):
     if table not in SCHEMA or table=="categories":raise ValueError("Unknown history table")
     fields=[c for c,k in cols(table)]
