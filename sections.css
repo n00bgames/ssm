@@ -6,6 +6,12 @@
 .scanGuide small{display:block;color:var(--muted);line-height:1.5}
 .scanGuide>button,.scanGuide>code{display:block;margin-top:12px;white-space:normal}
 .scanGuide p:last-child{margin-bottom:0}
+.storageNaming{border-left-color:var(--sun)}
+.storageNaming summary{cursor:pointer;color:var(--sun);font-weight:600}
+.storageNaming dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(320px,40%)),1fr));gap:10px 24px;margin:14px 0}
+.storageNaming dl>div{display:flex;align-items:baseline;gap:12px}
+.storageNaming dt{flex:none;min-width:9ch;padding:4px 8px;text-align:center;white-space:nowrap;border-radius:6px;background:var(--raised);color:var(--sun);font-family:monospace}
+.storageNaming dd{margin:0;font-size:14px;line-height:1.45}
 .compactGuide{flex-basis:100%;margin:0;padding:10px 14px;font-size:14px}
 #reportGuides{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
 #reportGuides .scanGuide{margin:0}

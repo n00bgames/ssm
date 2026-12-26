@@ -41,6 +41,27 @@ function addScanActions(card,open,mode){
   card.append(actions,input,hint);
 }
 
+function storageNamingGuide(compact=false){
+  const card=el(compact?'details':'aside',undefined,'scanGuide storageNaming');
+  const examples=el('dl');
+  for(const [code,description] of [
+    ['S0P1','Ground floor · Storage platform 1'],
+    ['S2LP3','Third floor · Large storage platform 3'],
+    ['F1FRZ2','Second floor · Freezer 2'],
+    ['F4FR5','Fifth floor · Fridge 5']
+  ]){
+    const pair=el('div'),term=el('dt');
+    term.append(el('code',code));
+    pair.append(term,el('dd',description));
+    examples.append(pair);
+  }
+  card.append(el(compact?'summary':'h3','Naming tip · Label containers by floor and device'),
+    note('Before taking screenshots, give each platform and container a unique name in SEED. Use the same name in SSM so your team can find it and match it across imports.'),
+    examples,
+    el('small','In these examples the ground floor is 0. The last number identifies the device on that floor. Any consistent naming scheme works.'));
+  return card;
+}
+
 function inventoryGuide(inEditor=false,property=null){
   const card=el('aside',undefined,'scanGuide');
   if(property){
@@ -133,7 +154,7 @@ function renderCounts(root,panel,data,active,refreshBranch,actions,all){
     option(mode,'inventory','All Items');option(mode,'container','One container');
     if(property)mode.value='container';
     addScanActions(guide,files=>openCount(null,files,mode.value),mode);
-    panel.append(guide);
+    panel.append(guide,storageNamingGuide());
   }
   if(all)panel.append(all);
   if(data.counts.length){
@@ -174,6 +195,7 @@ function renderCounts(root,panel,data,active,refreshBranch,actions,all){
     controls.append(tools,note('Enter year and tau (1–24) or the absolute tau from reports.'+(reference!=null?' Latest finance report · τ '+Math.floor(reference/24)+'.':'')),
       note(stored?.complete?'Start a new count to scan more screenshots.':
         'With a date set, scans save a private draft. Otherwise enter the date after scanning and save or finish the count. Finishing removes review images. Check overlapping sections and shared icons.'),list);
+    controls.insertBefore(storageNamingGuide(true),list);
     const names=el('datalist');names.id='stockItems';
     const available=new Set(data.items.map(x=>x.resource));
     function addName(name){if(!available.has(name)){available.add(name);option(names,name,name)}}
