@@ -158,47 +158,62 @@ def change(db, user, data):
             raise ValueError("Type the branch name to confirm deletion.")
         db.execute("DELETE FROM stock_branches WHERE id=?", (key,))
         key = None
-    elif action in ("saveCount", "deleteCount"):
+    else:
+        result = change_inventory(db,key,data)
+        db.execute("UPDATE stock_branches SET revision=? WHERE id=?", (token(), key))
+        return {"branch":key, **result}
+    return {"branch":key}
+
+
+def inventory_tables(property_stock):
+    # Static identifiers only. Callers check the appropriate owner or business before access.
+    if property_stock:
+        return "property_stocktakes","property_goals","property_id"
+    return "branch_stocktakes","branch_goals","branch"
+
+
+def change_inventory(db,key,data,*,property_stock=False):
+    counts_table,goals_table,column = inventory_tables(property_stock)
+    action = data.get("action")
+    if action in ("saveCount", "deleteCount"):
         tau = data.get("tau")
         if type(tau) is not int or not 0 <= tau <= 1_000_000_000:
             raise ValueError("Enter an absolute report tau.")
-        old = db.execute("SELECT * FROM branch_stocktakes WHERE branch=? AND tau=?", (key,tau)).fetchone()
+        old = db.execute(f"SELECT * FROM {counts_table} WHERE {column}=? AND tau=?", (key,tau)).fetchone()
         check(old, data)
         if action == "deleteCount":
             if not old:
                 raise ValueError("No count to delete.")
-            db.execute("DELETE FROM branch_stocktakes WHERE branch=? AND tau=?", (key,tau))
+            db.execute(f"DELETE FROM {counts_table} WHERE {column}=? AND tau=?", (key,tau))
         else:
             complete = data.get("complete")
             if type(complete) is not bool or (old and old["complete"] and not complete):
                 raise ValueError("A finished count cannot be replaced by a draft.")
             containers = checked_containers(data["containers"],complete)
             revision = token()
-            db.execute("INSERT OR REPLACE INTO branch_stocktakes VALUES(?,?,?,?,?)",
+            db.execute(f"INSERT OR REPLACE INTO {counts_table} VALUES(?,?,?,?,?)",
                        (key,tau,complete,json.dumps(containers,ensure_ascii=False),revision))
     elif action in ("save", "remove"):
         resource = label(data["resource"])
-        goal = db.execute("SELECT * FROM branch_goals WHERE branch=? AND resource=?", (key,resource)).fetchone()
+        goal = db.execute(f"SELECT * FROM {goals_table} WHERE {column}=? AND resource=?", (key,resource)).fetchone()
         check(goal, data)
         if action == "remove" and goal:
-            db.execute("DELETE FROM branch_goals WHERE branch=? AND resource=?", (key,resource))
+            db.execute(f"DELETE FROM {goals_table} WHERE {column}=? AND resource=?", (key,resource))
         elif action == "save":
             minimum, target = data["minimum"], data["target"]
             if (type(minimum) is not int or type(target) is not int or
                     not 0 <= minimum <= target <= 1_000_000_000 or not target):
                 raise ValueError("Target must be positive and at least the minimum. Use whole units up to 1 billion.")
             if not goal and not any(resource in totals(json.loads(r[0])) for r in db.execute(
-                    "SELECT containers FROM branch_stocktakes WHERE branch=? AND complete=1 ORDER BY tau DESC", (key,))):
-                raise ValueError("Choose an item counted in this branch.")
-            db.execute("INSERT OR REPLACE INTO branch_goals VALUES(?,?,?,?,?)",
+                    f"SELECT containers FROM {counts_table} WHERE {column}=? AND complete=1 ORDER BY tau DESC", (key,))):
+                raise ValueError("Choose an item counted here.")
+            db.execute(f"INSERT OR REPLACE INTO {goals_table} VALUES(?,?,?,?,?)",
                        (key, resource, minimum, target, token()))
         else:
             raise ValueError("No such target.")
     else:
         raise ValueError("Unknown inventory action.")
-    if key and action not in ("createBranch","editBranch"):
-        db.execute("UPDATE stock_branches SET revision=? WHERE id=?", (token(), key))
-    return {"branch":key, **({"revision":revision} if action=="saveCount" else {})}
+    return {"revision":revision} if action=="saveCount" else {}
 
 
 def count(db, user, data):
@@ -246,20 +261,24 @@ def summary(db, user, data, start, end, window, assess):
     if not selected:
         raise auth.AuthError("Branch unavailable.", 404)
     result["branch"] = key
-    result["counts"] = [dict(r) for r in db.execute("""SELECT tau,complete FROM branch_stocktakes
-                  WHERE branch=? AND (complete=1 OR ?) ORDER BY tau DESC""", (key,editable))]
+    return inventory_history(db,key,editable,low,selected["tau"],window,assess,result)
+
+
+def inventory_history(db,key,editable,low,last,window,assess,result,*,property_stock=False):
+    counts_table,goals_table,column = inventory_tables(property_stock)
+    result["counts"] = [dict(r) for r in db.execute(f"""SELECT tau,complete FROM {counts_table}
+                  WHERE {column}=? AND (complete=1 OR ?) ORDER BY tau DESC""", (key,editable))]
     goals = {r["resource"]:dict(r) for r in db.execute(
-        "SELECT resource,minimum,target,revision FROM branch_goals WHERE branch=?", (key,))}
+        f"SELECT resource,minimum,target,revision FROM {goals_table} WHERE {column}=?", (key,))}
     history = defaultdict(list)
-    last = selected["tau"]
     if last is not None:
         first = max(low, last-window+1)
-        for tau, raw in db.execute("""SELECT tau,containers FROM branch_stocktakes WHERE branch=?
+        for tau, raw in db.execute(f"""SELECT tau,containers FROM {counts_table} WHERE {column}=?
                 AND complete=1 AND tau BETWEEN ? AND ? ORDER BY tau""", (key,first,last)):
             result["observed"] += 1
             for resource, qty in totals(json.loads(raw)).items():
                 history[resource].append((tau*24,qty))
-        result.update(latest=last*24, first=first*24, days=last-first+1, stale=through-last*24>=48)
+        result.update(latest=last*24, first=first*24, days=last-first+1, stale=result["through"]-last*24>=48)
     for resource in sorted(history.keys() | goals.keys(), key=str.casefold):
         item = assess(history[resource],result["latest"],result["days"],result["stale"],goals.get(resource))
         result["items"].append(dict(resource=resource, **item))

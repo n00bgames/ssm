@@ -32,6 +32,7 @@ import ssm_projects
 import ssm_branches
 import ssm_stock_scan
 import ssm_production
+import ssm_properties
 import ssm_registration as registration
 import ssm_commands
 import ssm_delete
@@ -39,7 +40,7 @@ import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -64,6 +65,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         ssm_issues.initialize(db)
         ssm_stockpiles.initialize(db)
         ssm_production.initialize(db)
+        ssm_properties.initialize(db)
         ssm_commands.initialize(db)
     limiter = auth.LoginLimiter()
     signup_limiter = auth.LoginLimiter()
@@ -278,6 +280,12 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             return self.send(data, mime, catalog_icon=True)
 
         def read_api(self, db, user, path, p, catalog=showcase):
+            if path in ("/api/properties", "/api/properties/stockpiles", "/api/properties/stockpiles/count"):
+                with db:
+                    db.execute("BEGIN")
+                    result = (ssm_properties.directory(db,user) if path=="/api/properties" else
+                              ssm_properties.inventory(db,user,p,path.endswith("/count")))
+                return self.js(result)
             if path == "/api/discord":
                 return self.js(ssm_commands.pair_status(db, user["id"]))
             if path in DASHBOARD_ASSETS:
@@ -408,6 +416,28 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             self.js({"error": "Not found"}, 404)
 
         def write_api(self, db, user, path, p, token):
+            if path in ("/api/properties", "/api/properties/stockpiles"):
+                change = ssm_properties.save if path=="/api/properties" else ssm_properties.change_inventory
+                data = self.json_body(16*1024*1024 if path.endswith("/stockpiles") else 128*1024)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.",401)
+                    result = change(db,fresh,data)
+                return self.js(result)
+            if path == "/api/properties/stockpiles/scan":
+                key = int(p["property"])
+                mode = p.get("mode","container")
+                if mode not in ("inventory","container"):
+                    raise ValueError("Choose a storage screenshot.")
+                ssm_properties.access(db,user,key,True)
+                data = self.body(8*1024*1024)
+                fresh = auth.current(db,token)
+                if not fresh:
+                    raise auth.AuthError("Sign in required.",401)
+                ssm_properties.access(db,fresh,key,True)
+                return self.js(ssm_stock_scan.scan(data,Path(db_path).parent,mode))
             if path == "/api/stockpiles/scan":
                 ssm_branches.access(db, user, p, True)
                 data = self.body(8*1024*1024)

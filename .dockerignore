@@ -21,6 +21,9 @@
 !production.js
 !branches.js
 !test_branches.py
+!properties.js
+!ssm_properties.py
+!test_properties.py
 !test_stockpiles.py
 !stockpiles.js
 !ssm_discord.py

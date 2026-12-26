@@ -23,6 +23,30 @@
 .branchScan .row{margin:14px 0 4px}
 .productionExample{display:block;width:min(100%,520px);margin-top:14px;font-size:13px}
 .productionExample img{display:block;width:100%;margin-bottom:4px;border-radius:8px}
+.propertyHeading>.row,.propertyCard>.row:first-of-type{align-items:center;justify-content:space-between}
+.propertyHeading h2,.propertyCard h3{margin:0}
+.propertyHeading input{width:100%;margin-top:16px}
+.propertyTabs{display:flex;gap:24px;margin-top:14px;border-bottom:1px solid var(--edge)}
+.propertyTabs a{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:650;text-decoration:none;padding:10px 2px;border-bottom:3px solid transparent}
+.propertyTabs a[aria-current]{color:var(--sun);border-color:var(--sun)}
+.propertyTabs span,.propertyBadge{background:var(--field);padding:3px 9px;border-radius:12px;font-size:13px}
+.propertyBadge{color:var(--meadow)}
+.propertyCard{overflow-wrap:anywhere}
+.propertyGrid .propertyCard{display:flex;flex-direction:column}
+.propertyGrid .propertyCard dl{flex:1;align-content:start}
+.propertyCard dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:18px 0;padding:16px 0;border-block:1px solid var(--edge)}
+.propertyCard dt{color:var(--muted)}
+.propertyCard dd{margin:0;min-width:0}
+.propertyLinks{display:flex;flex-wrap:wrap;gap:8px 18px}
+.propertyCard>.row{margin-block:12px;align-items:center}
+.propertyOpen{color:var(--bg);background:var(--sun);padding:11px 18px;border-radius:24px;font-weight:700;text-decoration:none}
+.propertyFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:16px}
+.propertyEditor :is(input:not([type=checkbox]),select){display:block;width:100%;min-width:0;margin-top:6px}
+.propertyEditor .grow{min-width:0}
+.propertyBranches{background:var(--field);padding:16px;margin:16px 0;border-radius:12px}
+.propertyChoices label{display:flex;align-items:center;gap:12px;color:var(--text);margin-top:10px}
+.propertyChoices input{width:18px;height:18px}
+@media(max-width:560px){.propertyOpen{width:100%;text-align:center}}
 .production .grow select,.productionEditor input{display:block;width:100%;min-width:0}
 .productionEditor{width:min(1030px,96vw)}
 .productionEditor .stockShots img{margin:auto;height:auto;max-height:58vh}

@@ -20,7 +20,7 @@ function scanDate(day){
 // Ctrl+V often targets the page body or the tab that opened the report.
 document.addEventListener('paste',event=>{
   if(event.defaultPrevented||document.querySelector('dialog[open]'))return;
-  const card=document.querySelector('#content .branchScan');
+  const card=document.querySelector('#properties:not([hidden]) .branchScan, #directory:not([hidden]) #content .branchScan');
   if(!card?.getClientRects().length||card.contains(event.target))return;
   if(event.target===document.body||event.target.closest('#tabs,#entity,.production,.branchPanel'))card.onpaste(event);
 });
@@ -41,8 +41,14 @@ function addScanActions(card,open,mode){
   card.append(actions,input,hint);
 }
 
-function inventoryGuide(inEditor=false){
+function inventoryGuide(inEditor=false,property=null){
   const card=el('aside',undefined,'scanGuide');
+  if(property){
+    card.append(el('h3','Scan '+property.kind+' storage'),
+      note('Capture only containers at this '+property.kind+'. Choose One container for a close-up, or All Items for a list with container names, volume and quantities.'),
+      note('Paste with Ctrl+V or ⌘V. Check the items and quantities before finishing.'));
+    return card;
+  }
   card.append(el('h3',inEditor?'Scan multiple containers':'Scan branch inventory'),el('strong','Societies → Business → Branches → Inventory'),
     note('In SEED, select this branch and open All Items. Capture the list from top to bottom. Include each container name, Volume line and every stack badge.'),
     note(inEditor?'Paste each All Items screenshot here or select multiple files. Check for overlaps and missing rows before finishing.':
@@ -103,8 +109,9 @@ function renderBranches(root,data,refreshBranch){
   }
   head.append(header);matrix.append(head,body);wrap.append(matrix);all.append(wrap);
   const actions=row(el('strong',active.name),note(active.location||''));
+  if(!demoMode)actions.append(link('Property lot','properties?branch='+active.id,'entityLink'));
   if(data.editable){
-    actions.append(button('New count',()=>openCount(null),'primary'),button('Edit branch',()=>edit(active)));
+    actions.append(button('Edit branch',()=>edit(active)));
     if(host)actions.append(button('Delete branch',async()=>{
       const answer=prompt('Permanently delete all counts, production reports and targets for this branch? Type “'+active.name+'” to confirm.');
       if(answer===null)return;
@@ -112,21 +119,30 @@ function renderBranches(root,data,refreshBranch){
       await refreshBranch(null);
     },'danger'));
   }
+  renderCounts(root,panel,data,active,refreshBranch,actions,all);
+}
+
+function renderCounts(root,panel,data,active,refreshBranch,actions,all){
+  const property=data.property;
+  const path=property?'/api/properties/stockpiles':'/api/stockpiles';
+  const scope=property?{property:active.id}:{kind:'business',entity:data.entity,branch:active.id};
+  if(data.editable)actions.insertBefore(button('New count',()=>openCount(null),'primary'),actions.querySelector('button'));
   panel.append(actions);
   if(data.editable){
-    const guide=inventoryGuide(),mode=el('select');
+    const guide=inventoryGuide(false,property),mode=el('select');
     option(mode,'inventory','All Items');option(mode,'container','One container');
+    if(property)mode.value='container';
     addScanActions(guide,files=>openCount(null,files,mode.value),mode);
     panel.append(guide);
   }
-  panel.append(all);
+  if(all)panel.append(all);
   if(data.counts.length){
     const pick=el('select');
     for(const c of data.counts)option(pick,c.tau,'τ '+c.tau+(c.complete?' · Finished':' · Draft'));
     panel.append(row(labeled('Count history · all dates',pick),button('View containers',()=>openCount(Number(pick.value)))));
   }
   async function openCount(day,initialFiles,mode){
-    let stored=day==null?null:await api(path+'/count?'+new URLSearchParams({...scope,branch:active.id,tau:day}));
+    let stored=day==null?null:await api(path+'/count?'+new URLSearchParams({...scope,tau:day}));
     if(!root.isConnected)return;
     const dialog=el('dialog',undefined,'stockEditor'),title=el('h2',active.name+' · '+(stored?'τ '+day:'New count'));
     const close=()=>dialog.close(),abort=new AbortController();
@@ -166,7 +182,7 @@ function renderBranches(root,data,refreshBranch){
     dialog.append(controls,names,summary,status,footer);
     status.setAttribute('role','alert');
     const reviewed=el('input');reviewed.type='checkbox';
-    const verify=el('label','I checked the items, quantities, loads and capacities for every container in this branch.');
+    const verify=el('label','I checked the items, quantities, loads and capacities for every container in this '+(property?.kind||'branch')+'.');
     verify.prepend(reviewed);
     controls.oninput=()=>{dirty=true;recalculate()};
     function read(){
@@ -306,7 +322,7 @@ function renderBranches(root,data,refreshBranch){
     }
     async function saveDraft(){
       try{
-        const saved=await post(path,{...scope,action:'saveCount',branch:active.id,tau:tau.valueAsNumber,
+        const saved=await post(path,{...scope,action:'saveCount',tau:tau.valueAsNumber,
           containers:read(),complete:false,revision:stored?.revision});
         stored={revision:saved.revision,complete:false};
         remove.hidden=false;
@@ -317,7 +333,7 @@ function renderBranches(root,data,refreshBranch){
       }catch(e){status.textContent='Draft not saved. '+e.message}
     }
     if(!stored?.complete){
-      const guide=inventoryGuide(true),files=el('input'),message=note('');
+      const guide=inventoryGuide(true,property),files=el('input'),message=note('');
       files.type='file';files.multiple=true;files.accept='image/png,image/jpeg,image/webp';
       const [paste,hint]=pasteControl(files,guide,true);
       guide.append(el('small','PNG, JPEG or WebP · 8 MiB and 12 MP per image. Keep up to 100 review images in a count.'),
@@ -384,7 +400,7 @@ function renderBranches(root,data,refreshBranch){
       }else if(!confirm('Delete the saved count for τ '+tau.value+'? This cannot be undone.'))return;
       busy=controls.disabled=true;
       try{
-        await post(path,{...scope,action,branch:active.id,tau:tau.valueAsNumber,containers:read(),
+        await post(path,{...scope,action,tau:tau.valueAsNumber,containers:read(),
           complete,revision:stored?.revision});
         close();await refreshBranch(active.id);
       }catch(e){status.textContent=e.message}

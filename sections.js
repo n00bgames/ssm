@@ -1440,10 +1440,11 @@ async function refresh(name,kind){
   }
   const directoryKind={businesses:'business',societies:'society'}[current];
   document.title=active.textContent+' · SSM';
-  for(const key of ['dashboard','directory','settings','user','seedlings','entityProfile','crafting','projects','newsroom']){
+  for(const key of ['dashboard','directory','settings','user','seedlings','properties','entityProfile','crafting','projects','newsroom']){
     $(key).hidden=key!==current;
   }
   $('newsroom').replaceChildren();
+  $('properties').replaceChildren();
   if(current==='newsroom'&&host){
     const params=new URLSearchParams(query);
     if(params.get('archive')==='1')params.set('tab','archive');
@@ -1471,6 +1472,7 @@ async function refresh(name,kind){
   else if(current==='dashboard')dashboard();
   else if(current==='user')account();
   else if(current==='seedlings')roster(new URLSearchParams(query));
+  else if(current==='properties')await propertyPage(id,new URLSearchParams(query));
   else if(current==='settings'){
     $('registrationStatus').textContent='';
     if(session.registrationCount!=null)await registrationQueue(id);
@@ -1493,6 +1495,7 @@ async function start(){
   show('backupToggle',host);
   if(demoMode){
     $('demoStrip').hidden=false;
+    $('sections').querySelector('a[href="#properties"]').hidden=true;
     $('logout').textContent='Exit demo';
     $('sections').querySelector('a[href="#settings"]').hidden=true;
     document.querySelector('h1 a').href='/demo/';
