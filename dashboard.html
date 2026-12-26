@@ -176,7 +176,7 @@ a{color:var(--sun);text-underline-offset:3px}
   <h2>Change password</h2>
   <form id="passwordForm" class="row" method="post">
     <label class="grow">Current password<input id="currentPassword" type="password" autocomplete="current-password" required></label>
-    <label class="grow">New password · 15–256 characters<input id="newPassword" type="password" autocomplete="new-password" minlength="15" maxlength="256" required></label>
+    <label class="grow">New password · 9–256 characters<input id="newPassword" type="password" autocomplete="new-password" minlength="9" maxlength="256" required></label>
     <label class="grow">Confirm password<input id="confirmPassword" type="password" autocomplete="new-password" required></label>
     <button class="primary">Save and sign out</button>
   </form>
@@ -192,7 +192,7 @@ a{color:var(--sun);text-underline-offset:3px}
         <label>Username<input id="username" autocomplete="off" required maxlength="64"></label>
         <label>Email (optional)<input type="email" id="email" autocomplete="off" maxlength="254"></label>
         <label>Role<select id="role"></select></label>
-        <label><span id="passwordLabel">Password · 15–256 characters</span><input type="password" id="assignedPassword" autocomplete="new-password" minlength="15" maxlength="256"></label>
+        <label><span id="passwordLabel">Password · 9–256 characters</span><input type="password" id="assignedPassword" autocomplete="new-password" minlength="9" maxlength="256"></label>
         <label class="check"><input type="checkbox" id="enabled">Account enabled</label>
         <button class="primary" id="saveAccount">Create account</button>
         <p id="accountResult" role="status"></p>
@@ -337,7 +337,7 @@ function editAccount(){
   $('enabled').checked=account?!!account.enabled:true;
   $('assignedPassword').value='';
   $('assignedPassword').required=!account;
-  $('passwordLabel').textContent=account?'Reset password (leave blank to keep)':'Password · 15–256 characters';
+  $('passwordLabel').textContent=account?'Reset password · 9–256 characters (leave blank to keep)':'Password · 9–256 characters';
   $('saveAccount').textContent=account?'Save and sign user out':'Create account';
   $('accountResult').textContent='';
 }

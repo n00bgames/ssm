@@ -87,8 +87,8 @@ def _derive(password, salt):
 
 
 def encode(password):
-    if not isinstance(password, str) or not 15 <= len(password) <= 256 or not password.strip():
-        raise ValueError("Use a password of 15–256 characters.")
+    if not isinstance(password, str) or not 9 <= len(password) <= 256 or not password.strip():
+        raise ValueError("Use a password of 9–256 characters.")
     salt = secrets.token_bytes(16)
     return "scrypt-v1$" + salt.hex() + "$" + _derive(password, salt)
 

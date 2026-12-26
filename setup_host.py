@@ -27,7 +27,7 @@ def main():
             username = input("Host username: ")
             email = "" if args.reset_password else input("Host email (optional): ")
             auth.profile(username, email)
-            password = getpass.getpass("New password (15–256 characters): ")
+            password = getpass.getpass("New password (9–256 characters): ")
             if password != getpass.getpass("Confirm password: "):
                 parser.error("Passwords do not match.")
             auth.setup_host(db, username, password, email, reset=args.reset_password)
