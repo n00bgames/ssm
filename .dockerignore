@@ -62,6 +62,7 @@
 !brand/ssm.svg
 !brand/ssm-icon.svg
 !brand/favicon.ico
+!brand/production-example.png
 !test_seed_analytics.py
 !test_seed_native.py
 !rust-core/

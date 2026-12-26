@@ -1,10 +1,20 @@
 'use strict';
 
+function productionExample(){
+  const link=el('a',undefined,'productionExample'),image=el('img');
+  link.href=image.src='/brand/production-example.png';
+  link.target='_blank';link.rel='noopener';
+  image.alt='Framing example showing the Avesta date beside the Overview total and both item lists';
+  link.append(image,el('span','Enlarge sample screenshot ↗'));
+  return link;
+}
+
 function productionScan(open){
   const card=importGuide('Scan production and consumption',
-    'Copy the branch Overview showing Total Items Crafted, Produced Items and Used Resources for the last 7 taus. Paste here with Ctrl+V or ⌘V, then check the date and both columns.',
+    'Capture the branch Overview with both lists and Total Items Crafted for the last 7 taus. Include Avesta Standard Time → Clocks to fill in the year and tau. Paste with Ctrl+V or ⌘V.',
     'One PNG, JPEG or WebP up to 8 MiB and 12 MP. Crop out unrelated information.');
   addScanActions(card,files=>open(null,files[0]));
+  card.append(productionExample());
   return card;
 }
 
@@ -112,7 +122,9 @@ function productionEditor(query,branch,report,history,refresh,initialFile){
   status.role='alert';summary.role='status';
   dialog.append(row(title,button('Close',exit)),controls,status);
   document.body.append(dialog);
-  const dateHint=note('Set the ending tau when you took the screenshot. The Overview does not show the date.');
+  const dateHint=note('Include the Avesta clock to read the date, or enter the ending tau manually.');
+  dateHint.role='status';
+  let suggested=false;
   controls.append(dateHint,tools);
   function numeric(field,value){
     field.type='number';field.min=0;field.max=1000000000;field.value=value??'';field.required=true;
@@ -121,9 +133,10 @@ function productionEditor(query,branch,report,history,refresh,initialFile){
   files.type='file';files.accept='image/png,image/jpeg,image/webp';
   const [paste,hint]=pasteControl(files,report?.complete?guide:dialog,true);
   guide.append(el('strong','Scan the branch production Overview'),
-    note('Include Total Items Crafted, Produced Items and Used Resources for the last 7 taus. With a date set, scanning saves a private draft. Otherwise enter the date after scanning and save or finish the report.'),
+    note('Include Total Items Crafted, Produced Items and Used Resources for the last 7 taus. Check a scanned date before saving. Scanning with a matching date already entered saves a private draft.'),
     el('small','Upload or paste one PNG, JPEG or WebP up to 8 MiB and 12 MP. Check that the produced rows add up to the crafted total.'),
     row(labeled('Overview screenshot',files),paste),hint);
+  if(!initialFile&&!report)guide.append(productionExample());
   if(!report?.complete)controls.append(guide);
   controls.append(preview,labeled('Total Items Crafted',total),summary,columns);
   const names=el('datalist');names.id='productionItems';controls.append(names);
@@ -199,15 +212,26 @@ function productionEditor(query,branch,report,history,refresh,initialFile){
     return run(async()=>{
       if(file.size>8*1024*1024)throw Error('Crop the screenshot to 8 MiB or less.');
       if((revision||read('produced').length||read('used').length)&&!confirm('Replace the rows in this draft with this scan?'))return;
-      const dated=tau.value&&validDate();
-      controls.disabled=true;dateHint.textContent='Reading Overview…';
+      const dated=!suggested&&tau.value&&validDate();
+      controls.disabled=true;status.textContent='Reading Overview…';
       const scan=await api('/api/stockpiles/scan?'+new URLSearchParams({...query,mode:'production'}),{method:'POST',body:file});
+      status.textContent='';
+      const clock=scan.clock;
+      if(!revision&&(suggested||![year,within,tau].some(field=>field.value||field.validity.badInput))){
+        year.value=clock?.year??'';within.value=clock?.tau??'';
+        year.oninput();
+        suggested=!!clock;
+      }
+      const conflict=clock&&(year.valueAsNumber!==clock.year||within.valueAsNumber!==clock.tau);
+      const found=clock?'Avesta clock · Year '+clock.year+', Tau '+clock.tau+'. ':'';
+      dateHint.textContent=conflict?found+'Your selected date was kept. Verify it before saving.':
+        clock?found+'Check the date before finishing.':
+        tau.value?'No readable clock. Check the selected date.':'No readable clock. Enter the ending tau manually.';
+      dateHint.className=conflict?'bad':'muted';
       display(scan);
-      if(dated)await save('save');
+      if(dated&&!conflict)await save('save');
       else title.textContent=branch+' · Unsaved scan';
-    },false).finally(()=>{
-      dateHint.textContent=revision?'Check both columns before finishing.':'Enter the ending tau to save this scan. The Overview does not show the date.';
-    });
+    },false);
   }
   files.onchange=()=>{
     const file=files.files[0];files.value='';
@@ -232,7 +256,7 @@ function productionEditor(query,branch,report,history,refresh,initialFile){
   controls.append(footer);
   display(report);dirty=false;
   controls.oninput=e=>{
-    if([tau,year,within].includes(e.target))status.textContent='';
+    if([tau,year,within].includes(e.target)){suggested=false;status.textContent='';dateHint.className='muted'}
     if(e.target!==reviewed&&e.target!==files)change();
   };
   dialog.showModal();
