@@ -263,7 +263,7 @@ a{color:var(--sun);text-underline-offset:3px}
 <script>
 const $=id=>document.getElementById(id), fmt=n=>n==null?'—':typeof n==='number'?Intl.NumberFormat('en-US',{maximumFractionDigits:3}).format(n):String(n);
 const state={entities:[],data:null,tab:'Overview',offset:0};
-const tabs=['Overview','Stockpiles','Finances','Population & economy','Workforce & needs','Healthcare','Medical sales','Resources','Raw data','Import history'];
+const tabs=['Overview','Stockpiles','Production','Finances','Population & economy','Workforce & needs','Healthcare','Medical sales','Resources','Raw data','Import history'];
 const fields={balance:'Balance history',transactions:'Transactions',stats:'Society metrics',population_events:'Population events',deaths:'Deaths',needs:'Needs',skills:'Skills',mood_reasons:'Mood reasons',wealth_strata:'Wealth strata',resources:'Resource records'};
 function el(tag,text,cls){let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function params(extra={}){let ent=state.entities[Number($('entity').value)];if(!ent)throw Error('Choose an entity');let p={entity:ent.entity,kind:ent.entity_kind,...extra};if($('start').value)p.start=Number($('start').value)*24;if($('end').value)p.end=Number($('end').value)*24+23;return new URLSearchParams(p)}
@@ -483,6 +483,7 @@ function cards(items){let c=el('div',undefined,'cards');for(let [name,value,sub]
 function render(){let d=state.data,f=d.finance,s=d.society,target=$('content');target.replaceChildren();for(let b of $('tabs').children)b.classList.toggle('active',b.textContent===state.tab);let balance=f.latest_balance[0]?.closing_balance;let hasFinance=d.coverage.some(r=>r.report_kind==='finance');if(!hasFinance&&['Overview','Finances'].includes(state.tab))target.append(panel('Finance coverage',el('p','No finance exports for this entity. Finance totals below are empty, not measured zero.','muted')));
 if(state.tab==='Overview'){target.append(cards([['Latest balance',balance,'Last observed snapshot'],['Income',f.income],['Expenditure',f.expenditure],['Net cash flow',f.net],['Transactions',f.transactions],['Population',s.series.at(-1)?.PopulationCount]]));target.append(metricChart(f.by_tau,['net','income','expenditure','events'],'Financial flow by tau'));if(s.series.length)target.append(metricChart(s.series,Object.keys(s.metric_changes),'Society metric history'));target.append(panel('Report coverage',table(d.coverage.map(({hash,...r})=>r))))}
 if(state.tab==='Stockpiles')renderStockpiles(target,state.appliedRange);
+if(state.tab==='Production')renderProduction(target,state.appliedRange);
 if(state.tab==='Finances'){
   target.append(cards([['Opening balance',f.opening_balance],['Closing balance',balance],['Income',f.income],
     ['Expenditure',f.expenditure],['Net flow',f.net],['Active taus',f.active_taus]]));
@@ -659,4 +660,4 @@ $('deployUpdate').onclick=async()=>{
   catch(e){$('updateStatus').textContent=e.message;$('checkUpdate').disabled=false}
 };
 
-</script><script src="charts.js"></script><script src="healthcare.js"></script><script src="stockpiles.js"></script><script src="branches.js"></script><script src="scheduler.js"></script><script src="crafting.js"></script><script src="progressions.js"></script><script src="projects.js"></script><script src="scan.js"></script><script src="sections.js"></script></body></html>
+</script><script src="charts.js"></script><script src="healthcare.js"></script><script src="stockpiles.js"></script><script src="branches.js"></script><script src="production.js"></script><script src="scheduler.js"></script><script src="crafting.js"></script><script src="progressions.js"></script><script src="projects.js"></script><script src="scan.js"></script><script src="sections.js"></script></body></html>

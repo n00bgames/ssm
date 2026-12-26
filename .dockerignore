@@ -15,6 +15,10 @@
 !test_projects.py
 !ssm_branches.py
 !ssm_stock_scan.py
+!ssm_overview.py
+!ssm_production.py
+!test_production.py
+!production.js
 !branches.js
 !test_branches.py
 !test_stockpiles.py

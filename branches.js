@@ -1,5 +1,30 @@
 'use strict';
 
+function scanDate(day){
+  const tau=el('input'),year=el('input'),within=el('input');
+  for(const field of [tau,year,within]){field.type='number';field.disabled=day!=null}
+  tau.min=0;tau.max=1000000000;tau.required=true;tau.value=day??'';
+  year.min=0;year.max=41666666;within.min=1;within.max=24;
+  tau.oninput=()=>{
+    year.value=tau.value?Math.floor(tau.valueAsNumber/24):'';
+    within.value=tau.value?tau.valueAsNumber%24+1:'';
+  };
+  year.oninput=within.oninput=()=>{
+    tau.value=year.value&&within.value&&year.validity.valid&&within.validity.valid?
+      year.valueAsNumber*24+within.valueAsNumber-1:'';
+  };
+  tau.oninput();
+  return {tau,year,within,tools:row(labeled('Avesta year',year),labeled('Tau of year',within),labeled('Absolute tau',tau))};
+}
+
+function inventoryGuide(){
+  const card=el('aside',undefined,'scanGuide');
+  card.append(el('h3','Scan multiple containers'),el('strong','Societies → Business → Branches → Inventory'),
+    note('In SEED, select this branch and open All Items. Capture the list from top to bottom. Include each container name, Volume line and every stack badge.'),
+    note('In SSM, choose New count, set the tau and upload or paste the screenshots under All Items. Check for overlaps and missing rows before finishing.'));
+  return card;
+}
+
 function renderBranches(root,data,refreshBranch){
   const path='/api/stockpiles',scope={kind:'business',entity:data.entity};
   const active=data.branches.find(b=>b.id===data.branch);
@@ -53,13 +78,14 @@ function renderBranches(root,data,refreshBranch){
   if(data.editable){
     actions.append(button('New count',()=>openCount(null),'primary'),button('Edit branch',()=>edit(active)));
     if(host)actions.append(button('Delete branch',async()=>{
-      const answer=prompt('Permanently delete all counts and targets for this branch? Type “'+active.name+'” to confirm.');
+      const answer=prompt('Permanently delete all counts, production reports and targets for this branch? Type “'+active.name+'” to confirm.');
       if(answer===null)return;
       await post(path,{...scope,action:'deleteBranch',branch:active.id,revision:active.revision,confirm:answer});
       await refreshBranch(null);
     },'danger'));
   }
   panel.append(all,actions);
+  if(data.editable)panel.append(inventoryGuide());
   if(data.counts.length){
     const pick=el('select');
     for(const c of data.counts)option(pick,c.tau,'τ '+c.tau+(c.complete?' · Finished':' · Draft'));
@@ -71,7 +97,9 @@ function renderBranches(root,data,refreshBranch){
     const dialog=el('dialog',undefined,'stockEditor'),title=el('h2',active.name+' · '+(stored?'τ '+day:'New count'));
     const close=()=>dialog.close(),abort=new AbortController();
     const list=el('div'),footer=el('div',undefined,'stockFooter'),status=el('p','','bad'),summary=el('div');
-    const tau=el('input'),editor=data.editable;
+    const comparison=el('div');
+    comparison.role='status';
+    const editor=data.editable;
     let dirty=false,busy=false;
     const exit=async()=>{
       if(busy||dirty&&!confirm('Discard unsaved changes?'))return;
@@ -90,22 +118,8 @@ function renderBranches(root,data,refreshBranch){
       }
       dialog.showModal();return;
     }
-    tau.type='number';tau.min=0;tau.max=1000000000;tau.required=true;tau.disabled=!!stored;
-    tau.value=day??'';
-    const year=el('input'),within=el('input');
-    for(const field of [year,within]){field.type='number';field.disabled=!!stored}
-    year.min=0;year.max=41666666;within.min=1;within.max=24;
-    tau.oninput=()=>{
-      year.value=tau.value?Math.floor(tau.valueAsNumber/24):'';
-      within.value=tau.value?tau.valueAsNumber%24+1:'';
-    };
-    year.oninput=within.oninput=()=>{
-      tau.value=year.value&&within.value&&year.validity.valid&&within.validity.valid?
-        year.valueAsNumber*24+within.valueAsNumber-1:'';
-    };
-    tau.oninput();
-    const controls=el('fieldset'),tools=row(labeled('Avesta year',year),labeled('Tau of year',within),
-      labeled('Absolute tau',tau),button('Add container',()=>{container();dirty=true}));
+    const {year,within,tau,tools}=scanDate(day),controls=el('fieldset');
+    tools.append(button('Add container',()=>{container();dirty=true}));
     const reference=data.clocks.finance;
     controls.append(tools,note('Enter year and tau (1–24) or the absolute tau from reports.'+(reference!=null?' Latest finance report · τ '+Math.floor(reference/24)+'.':'')),
       note(stored?.complete?'Start a new count to scan more screenshots.':
@@ -123,6 +137,7 @@ function renderBranches(root,data,refreshBranch){
     controls.oninput=()=>{dirty=true;recalculate()};
     function read(){
       return [...list.children].map(card=>({name:card.querySelector('.containerName').value.trim(),
+        reported:card.reported,
         load:card.querySelector('.stockLoad').valueAsNumber,capacity:card.querySelector('.stockCapacity').valueAsNumber,
         previews:[...card.querySelectorAll('.stockShots img')].map(img=>img.preview),
         items:[...card.querySelectorAll('.stockStack')].map(block=>({
@@ -131,19 +146,30 @@ function renderBranches(root,data,refreshBranch){
     }
     function recalculate(){
       reviewed.checked=false;
-      const items=new Map();
-      for(const c of read())for(const i of c.items)if(i.resource&&Number.isInteger(i.quantity))
+      const items=new Map(),records=read();
+      for(const c of records)for(const i of c.items)if(i.resource&&Number.isInteger(i.quantity))
         items.set(i.resource,(items.get(i.resource)||0)+i.quantity);
       summary.replaceChildren(el('h3','Count preview · '+list.children.length+' containers'),
         note([...items].map(([name,n])=>name+' × '+fmt(n)).join('   ·   ')||'Enter the items and quantities in each container.'));
+      comparison.replaceChildren();
+      const expected=new Set(records.map(c=>c.reported).filter(n=>n!=null));
+      if(expected.size){
+        const units=records.flatMap(c=>c.items).reduce((n,i)=>n+(i.quantity||0),0);
+        const info=el('p',fmt(units)+' units scanned · All Items showed '+[...expected].map(fmt).join(' / ')+
+          (expected.size>1?'. Stock changed between screenshots. Check the count.':
+          !expected.has(units)?'. Check for missing or repeated stacks.':''),expected.size>1||!expected.has(units)?'bad':'good');
+        comparison.append(info);
+        summary.prepend(info.cloneNode(true));
+      }
     }
     function container(record){
       const card=el('section',undefined,'panel'),name=el('input',undefined,'containerName'),
         stacks=el('div'),files=el('input'),message=note(''),images=el('div',undefined,'stockShots');
       name.value=record?.name||'Container '+(list.children.length+1);name.required=true;name.maxLength=128;
+      card.reported=record?.reported;
       const load=el('input',undefined,'stockLoad'),limit=el('input',undefined,'stockCapacity');
       for(const field of [load,limit]){
-        field.type='number';field.min=field===load?0:1;field.max=1000000000;field.placeholder='Unknown';
+        field.type='number';field.min=field===load?0:1;field.step='any';field.max=1000000000;field.placeholder='Unknown';
       }
       load.value=record?.load??'';limit.value=record?.capacity??'';
       const seen=new Set();
@@ -211,16 +237,7 @@ function renderBranches(root,data,refreshBranch){
                 if(duplicate)stacks.lastChild.prepend(el('strong','Possible overlap · remove this row or choose the item again.','bad'));
               }
               dirty=true;
-              try{
-                const saved=await post(path,{...scope,action:'saveCount',branch:active.id,tau:tau.valueAsNumber,
-                  containers:read(),complete:false,revision:stored?.revision});
-                stored={revision:saved.revision,complete:false};
-                remove.hidden=false;
-                year.disabled=within.disabled=tau.disabled=true;
-                dirty=false;
-                title.textContent=active.name+' · τ '+tau.value+' · Draft saved';
-                status.textContent='';
-              }catch(e){status.textContent='Draft not saved. '+e.message}
+              await saveDraft();
             }catch(e){errors.push('Image '+(i+1)+' · '+e.message)}
           }
         }finally{
@@ -239,6 +256,69 @@ function renderBranches(root,data,refreshBranch){
       recalculate();
     }
     if(stored)stored.containers.forEach(container);else container();
+    async function saveDraft(){
+      try{
+        const saved=await post(path,{...scope,action:'saveCount',branch:active.id,tau:tau.valueAsNumber,
+          containers:read(),complete:false,revision:stored?.revision});
+        stored={revision:saved.revision,complete:false};
+        remove.hidden=false;
+        year.disabled=within.disabled=tau.disabled=true;
+        dirty=false;
+        title.textContent=active.name+' · τ '+tau.value+' · Draft saved';
+        status.textContent='';
+      }catch(e){status.textContent='Draft not saved. '+e.message}
+    }
+    if(!stored?.complete){
+      const guide=inventoryGuide(),files=el('input'),message=note('');
+      files.type='file';files.multiple=true;files.accept='image/png,image/jpeg,image/webp';
+      const [paste,hint]=pasteControl(files,guide,true);
+      guide.append(row(labeled('All Items screenshots',files),paste),hint,message,comparison);
+      controls.insertBefore(guide,list);
+      files.onchange=async()=>{
+        const queue=[...files.files];files.value='';
+        if(busy||!queue.length||!tau.reportValidity())return;
+        if(!stored&&data.counts.some(c=>c.tau===tau.valueAsNumber)){
+          status.textContent='Open the existing count for this tau from Count history.';return;
+        }
+        busy=controls.disabled=true;
+        const errors=[];
+        try{
+          for(const [i,file] of queue.entries()){
+            message.textContent='Reading list '+(i+1)+' of '+queue.length+'…';
+            try{
+              if(file.size>8*1024*1024)throw Error('Crop the list to 8 MiB or less.');
+              const scan=await api(path+'/scan?'+new URLSearchParams({...scope,mode:'inventory'}),
+                {method:'POST',body:file,signal:abort.signal});
+              const existing=read(),names=new Set(existing.map(c=>c.name.toLowerCase()));
+              if(!stored&&existing.length===1&&!existing[0].items.length&&!existing[0].previews.length&&
+                  existing[0].name==='Container 1'&&Number.isNaN(existing[0].load)&&Number.isNaN(existing[0].capacity))list.replaceChildren();
+              let added=0;
+              for(const c of scan.containers){
+                if(existing.some(r=>r.previews.includes(c.preview))){errors.push('Repeated panel skipped · '+c.name);continue}
+                const overlap=existing.some(r=>r.reported!=null&&c.load!=null&&r.load===c.load&&
+                  r.capacity===c.capacity&&(r.name===c.name||r.name.startsWith(c.name+' ')));
+                if(overlap)errors.push('Possible overlap · '+c.name+' has the same load and capacity as an earlier scan. Check both before finishing.');
+                let name=c.name,n=1;
+                while(names.has(name.toLowerCase()))name=c.name+' '+(++n);
+                names.add(name.toLowerCase());
+                const items=c.items.map(m=>{
+                  const [best,...others]=m.matches;
+                  return {resource:best&&!others.some(x=>x.icon===best.icon)?best.name:'',
+                    quantity:m.quantity,choices:m.matches.map(x=>x.name)};
+                });
+                container({...c,name,items,reported:scan.reported,previews:[c.preview]});
+                added++;dirty=true;
+              }
+              if(scan.skipped)errors.push('Skipped '+scan.skipped+' stacks without a visible heading.');
+              if(added)await saveDraft();
+            }catch(e){errors.push('Image '+(i+1)+' · '+e.message)}
+          }
+        }finally{
+          busy=controls.disabled=false;recalculate();
+          message.textContent=errors.join(' ')||'Review each suggested container below. Remove any repeated rows.';
+        }
+      };
+    }
     async function save(action,complete=false){
       if(busy)return;
       status.textContent='';
