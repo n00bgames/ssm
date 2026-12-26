@@ -1,5 +1,23 @@
 <resources>
     <string name="app_name">SSM</string>
+    <string name="server_settings">Server settings</string>
+    <string name="server_bar">%1$s · Server settings</string>
+    <string name="server_help">Choose a server you trust. Each server keeps a separate login. Save your work before switching.</string>
+    <string name="server_address">Server URL</string>
+    <string name="test_server">Test connection</string>
+    <string name="testing">Checking SSM…</string>
+    <string name="reset_server">Reset to default server</string>
+    <string name="save_server">Save &amp; switch</string>
+    <string name="current_server">Current server</string>
+    <string name="test_first">Test this address before switching.</string>
+    <string name="reset_ready">Save to return to the default server.</string>
+    <string name="invalid_origin">Enter an HTTPS address without a path, sign-in details or query. A port is optional.</string>
+    <string name="tested">Connected to SSM %1$s</string>
+    <string name="tls_error">The secure connection failed. Check the server certificate.</string>
+    <string name="timeout_error">The server timed out. Check your network and try again.</string>
+    <string name="not_ssm">Couldn’t verify SSM. Check the address and make sure the server is running.</string>
+    <string name="connection_error">Can’t connect. Check the address and your network.</string>
+    <string name="profiles_required">Update Android System WebView to switch servers with separate logins.</string>
     <string name="unavailable">Can’t reach SSM</string>
     <string name="offline">Check your connection and try again.</string>
     <string name="retry">Try again</string>

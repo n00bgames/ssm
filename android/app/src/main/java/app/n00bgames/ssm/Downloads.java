@@ -22,15 +22,17 @@ import java.util.concurrent.Executors;
 final class Downloads {
     private final MainActivity activity;
     private final WebView web;
+    private final Uri origin;
     private final ExecutorService writer = Executors.newSingleThreadExecutor();
     private final String script;
     private WebMessagePort channel;
     private boolean choosing, saving;
     private OutputStream output; // used on writer only
 
-    Downloads(MainActivity activity, WebView web) {
+    Downloads(MainActivity activity, WebView web, Site site) {
         this.activity = activity;
         this.web = web;
+        this.origin = Uri.parse(site.origin);
         try (InputStream in = activity.getAssets().open("save.js")) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             byte[] buffer = new byte[4096];
@@ -51,10 +53,12 @@ final class Downloads {
         });
         web.evaluateJavascript(script, ignored -> {
             if (channel == pair[0]) web.postWebMessage(new WebMessage("ssm-save", new WebMessagePort[]{pair[1]}),
-                    Uri.parse(BuildConfig.SITE));
+                    origin);
             else pair[1].close();
         });
     }
+
+    boolean busy() { return choosing || saving; }
 
     void fetch(String url) {
         if (channel == null) activity.notice(R.string.save_error);
