@@ -45,8 +45,8 @@ const progressions=(()=>{
   function available(snapshot,readings,target,{limits=new Map(),protect=false,allowStale=false}={}){
     const stock=new Map();
     if(snapshot.latest==null||snapshot.stale&&!allowStale)return stock;
-    for(const [k,{quantity,minimum}] of readings){
-      const usable=Math.max(0,quantity-(protect&&k!==target?minimum:0));
+    for(const [k,{quantity,minimum,reserved=0}] of readings){
+      const usable=Math.max(0,quantity-reserved-(protect&&k!==target?minimum:0));
       stock.set(k,Math.min(usable,limits.get(k)??usable));
     }
     return stock;
@@ -296,6 +296,9 @@ const progressions=(()=>{
           el('small',fmt(p.used.size)+' supplies applied · Planning only. No stock reserved.'));
         body.append(balance);
       }
+      if(snapshot?.canOrganize&&p.remaining.get(target)>0&&(!snapshot.stale||allowStale)){
+        body.append(button('Review as project',()=>projects.fromPlan(c,target,p,snapshot,matched.readings),'primary'));
+      }
       const producers=new Map();
       steps.forEach((s,i)=>{
         s.number=i+1;
@@ -443,6 +446,7 @@ const progressions=(()=>{
           const r=matched.readings.get(k), row=el('div',undefined,'planStockRow');
           const title=el('div');
           title.append(itemLink(k));
+          if(r?.reserved)title.append(el('small','Reserved '+fmt(r.reserved)));
           if(state.protect&&k!==target&&r?.minimum)title.append(el('small','Minimum '+fmt(r.minimum)));
           row.append(title);
           function cell(index,value,cls){
@@ -455,7 +459,7 @@ const progressions=(()=>{
           if(r?.quantity){
             const cap=el('input');
             cap.type='number';cap.min=0;cap.max=r.quantity;cap.step=1;
-            cap.placeholder=String(Math.max(0,r.quantity-(state.protect&&k!==target?r.minimum:0)));
+            cap.placeholder=String(Math.max(0,r.quantity-(r.reserved||0)-(state.protect&&k!==target?r.minimum:0)));
             cap.value=state.limits.has(k)?Math.min(r.quantity,state.limits.get(k)):'';
             cap.dataset.control='limit-'+k;
             cap.setAttribute('aria-label','Use up to for '+name(k));

@@ -4,6 +4,14 @@ const assert=require('node:assert/strict');
 const {indexCrafting}=require('./crafting.js');
 const {plan,matchStock,available,findItem}=require('./progressions.js');
 
+test('active society holds reduce available stock without mutating observed amounts',()=>{
+  const readings=new Map([['ore',{quantity:30,reserved:12,minimum:10}],['bar',{quantity:4,reserved:5}]]);
+  const stock=available({latest:1},readings,'bar',{protect:true});
+  assert.equal(stock.get('ore'),8);
+  assert.equal(stock.get('bar'),0);
+  assert.equal(readings.get('ore').quantity,30);
+});
+
 function recipe(product,n,inputs={},extra={}){
   return {inputs:Object.entries(inputs),outputs:[[product,n,100]],machines:[],unresolved:[],
     manual:10,auto:20,...extra};

@@ -1,4 +1,28 @@
 [hidden],.hidden{display:none!important}
+#projects{max-width:1020px;margin-inline:auto;overflow-wrap:anywhere}
+#projects .row{margin:14px 0}
+#projects label{display:grid;gap:6px;min-width:0}
+#projects :is(input,select){width:100%;min-width:0}
+#projects>.row label{max-width:480px;margin-right:auto}
+.projectCard h3,.projectForm h3{font-size:clamp(21px,3vw,28px);margin:6px 0}
+.projectKicker,.projectTask .pledged{color:var(--sun)}
+.projectKicker{font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.projectCard progress{width:100%;height:10px;accent-color:var(--meadow);display:block}
+.projectTally{display:block;margin:10px 0 18px}
+.projectTask{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:16px 0;border-top:1px solid var(--edge)}
+.projectTask small{display:block;margin-top:5px}
+.projectTask select{flex:0 1 210px}
+.projectForm{border-color:var(--meadow);margin:16px 0}
+.projectForm .row small{flex-basis:100%;color:var(--muted)}
+.projectForm h4{margin-bottom:8px}
+.projectForm>button.primary,.projectArchive>.panel{margin-top:18px}
+.projectArchive summary{cursor:pointer;margin:16px 0}
+@media(max-width:640px){
+  #projects .panel{padding:16px}
+  .projectTask .grow{flex-basis:100%}
+  .projectTask select{flex:1 1 120px}
+  #projects .row{gap:10px}
+}
 .applicationCard{border-top:1px solid var(--edge);padding:18px 0 8px;overflow-wrap:anywhere}
 .applicationCard .row,#registrations>.row{flex-wrap:wrap;align-items:end}
 .applicationCard .grow{flex-basis:180px}

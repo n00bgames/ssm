@@ -1,5 +1,7 @@
 """Society stock goals and estimates from reconciled inventory snapshots."""
 from collections import defaultdict
+import hashlib
+import json
 import secrets
 
 import ssm_auth as auth
@@ -10,6 +12,11 @@ WINDOWS = (7, 30, 90)
 
 def initialize(db):
     ssm_branches.initialize(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS society_projects(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, entity TEXT NOT NULL, title TEXT NOT NULL,
+        product TEXT NOT NULL, units INTEGER NOT NULL, tasks TEXT NOT NULL, holds TEXT NOT NULL,
+        snapshot TEXT NOT NULL, revision TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active')""")
+    db.execute("CREATE INDEX IF NOT EXISTS project_scope ON society_projects(entity,status)")
     db.execute("""CREATE TABLE IF NOT EXISTS stockpile_goals(
         entity TEXT NOT NULL, resource TEXT NOT NULL,
         minimum INTEGER NOT NULL CHECK(minimum>=0),
@@ -100,7 +107,8 @@ def summary(db, user, data, *, alerts=False):
     if data.get("kind") == "business":
         return ssm_branches.summary(db, user, data, start, end, window, assess)
     entity = scope(db, user, data)
-    editable = user["role"] == "host" or "society.stockpiles" in auth.permissions(db, user).get((entity, "society"), ())
+    rights = auth.permissions(db, user).get((entity, "society"), ())
+    editable = user["role"] == "host" or "society.stockpiles" in rights
     goals = {r["resource"]: dict(r) for r in db.execute(
         "SELECT resource,minimum,target,revision FROM stockpile_goals WHERE entity=?", (entity,))}
     clocks = {r[0]: r[1] for r in db.execute("""SELECT report_kind,MAX(end_hour) FROM reports
@@ -109,6 +117,7 @@ def summary(db, user, data, *, alerts=False):
     through = horizon if end is None or horizon is None else min(end, horizon)
     result = dict(entity=entity, editable=editable, window=window, clocks=clocks, through=through,
                   latest=None, stale=False, items=[], days=0, first=None, observed=0)
+    result["canOrganize"] = user["role"] == "host" or "society.projects" in rights
     history = defaultdict(list)
     latest = None
     if through is not None and start <= through:
@@ -155,11 +164,25 @@ def planning(db, user, data):
     snapshot = summary(db, user, query)
     if query["kind"] == "business" and snapshot["branch"] is None:
         raise auth.AuthError("Branch unavailable.", 404)
-    return dict(entity=snapshot["entity"], kind=query["kind"], branch=snapshot.get("branch"),
+    result = dict(entity=snapshot["entity"], kind=query["kind"], branch=snapshot.get("branch"),
                 latest=snapshot["latest"], through=snapshot["through"], stale=snapshot["stale"],
                 items=[dict(resource=i["resource"], quantity=i["quantity"],
                             minimum=i["goal"]["minimum"] if i["goal"] else 0)
                        for i in snapshot["items"] if i["quantity"] is not None])
+    if query["kind"] == "society":
+        result["canOrganize"] = snapshot["canOrganize"]
+        # Compare inventory, including corrections at the same hour, independently of holds.
+        counts = sorted((i["resource"], i["quantity"]) for i in result["items"])
+        signature = json.dumps([result["latest"], result["stale"], counts])
+        result["snapshot"] = hashlib.sha256(signature.encode()).hexdigest()
+        reserved = defaultdict(int)
+        for row in db.execute("SELECT holds FROM society_projects WHERE entity=? AND status='active'",
+                              (result["entity"],)):
+            for resource, amount in json.loads(row[0]).items():
+                reserved[resource] += amount
+        for item in result["items"]:
+            item["reserved"] = reserved[item["resource"]]
+    return result
 
 
 def alert_lines(db, user, entity, window, kind="society"):

@@ -22,6 +22,7 @@ COPY ssm_newsroom.py ssm_pitches.py test_newsroom.py ./
 COPY ssm_editorial.py editorial_worker.py test_editorial.py ./
 COPY ssm_issues.py issues.js issues.css test_issues.py ./
 COPY ssm_stockpiles.py stockpiles.js test_stockpiles.py ./
+COPY ssm_projects.py projects.js test_projects.py ./
 COPY ssm_branches.py ssm_stock_scan.py branches.js test_branches.py ./
 COPY ssm_discord.py ssm_commands.py test_discord.py ./
 COPY ssm_crafting.py ssm_icons.py test_crafting.py crafting.js progressions.js ./

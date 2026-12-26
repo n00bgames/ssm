@@ -28,6 +28,7 @@ import ssm_pitches
 import ssm_editorial
 import ssm_issues
 import ssm_stockpiles
+import ssm_projects
 import ssm_branches
 import ssm_stock_scan
 import ssm_registration as registration
@@ -37,7 +38,7 @@ import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/progressions.js", "/scan.js", "/stockpiles.js", "/branches.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -311,6 +312,11 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 rights = auth.permissions(db, user)
                 return self.js([item for item in entities(db) if user["role"] == "host" or
                                 "reports.view" in rights.get((item["entity"], item["entity_kind"]), set())])
+            if path == "/api/projects":
+                with db:
+                    db.execute("BEGIN")
+                    result = ssm_projects.read(db, user, p)
+                return self.js(result)
             if path in ("/api/stockpiles", "/api/stockpiles/count", "/api/stockpiles/planning"):
                 with db:
                     db.execute("BEGIN")
@@ -406,6 +412,15 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     raise auth.AuthError("Sign in required.", 401)
                 ssm_branches.access(db, fresh, p, True)
                 return self.js(ssm_stock_scan.scan(data, Path(db_path).parent))
+            if path == "/api/projects":
+                data = self.json_body(512*1024)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    result = ssm_projects.change(db, fresh, data)
+                return self.js(result)
             if path == "/api/stockpiles":
                 # Drafts may contain up to 100 bounded JPEG review previews.
                 data = self.json_body(16*1024*1024)
