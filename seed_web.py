@@ -280,6 +280,11 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             return self.send(data, mime, catalog_icon=True)
 
         def read_api(self, db, user, path, p, catalog=showcase):
+            if path=="/api/properties/photo":
+                with db:
+                    db.execute("BEGIN")
+                    picture = ssm_properties.read_photo(db,user,int(p["id"]))
+                return self.send(picture,"image/webp")
             if path in ("/api/properties", "/api/properties/stockpiles", "/api/properties/stockpiles/count"):
                 with db:
                     db.execute("BEGIN")
@@ -396,7 +401,9 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             if path == "/api/admin/images":
                 return self.js(profiles.review_queue(db))
             if path == "/api/admin/image":
-                return self.send(profiles.pending_image(db, int(p["id"]))["picture"], "image/png")
+                record = profiles.pending_image(db,int(p["id"]))
+                mime = "image/webp" if record["kind"] in ("lot","building") else "image/png"
+                return self.send(record["picture"],mime)
             if path == "/api/admin/showcase":
                 return self.js(showcase.settings(db))
             if path == "/api/admin/owners":
@@ -416,6 +423,20 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             self.js({"error": "Not found"}, 404)
 
         def write_api(self, db, user, path, p, token):
+            if path=="/api/properties/photo":
+                key,action = int(p["id"]),p["action"]
+                ssm_properties.access(db,user,key,True)
+                picture = (ssm_properties.compress_photo(self.body(ssm_properties.MAX_UPLOAD))
+                           if action=="submit" else None)
+                if action!="submit":
+                    self.json_body()
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db,token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.",401)
+                    result = ssm_properties.change_photo(db,fresh,key,action,picture)
+                return self.js(result)
             if path in ("/api/properties", "/api/properties/stockpiles"):
                 change = ssm_properties.save if path=="/api/properties" else ssm_properties.change_inventory
                 data = self.json_body(16*1024*1024 if path.endswith("/stockpiles") else 128*1024)

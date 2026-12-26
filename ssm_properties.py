@@ -1,10 +1,15 @@
 """Private residential and permission-scoped business lots and buildings. Storage is independent of all business reports."""
+import io
 import json
+from PIL import Image, ImageOps
 
 import ssm_auth as auth
 import ssm_branches as stock
 import ssm_profiles as profiles
 import ssm_stockpiles as stockpiles
+
+MAX_UPLOAD = 16 * 1024 * 1024
+MAX_PHOTO = 160 * 1024
 
 
 def initialize(db):
@@ -19,6 +24,13 @@ def initialize(db):
             cultivator TEXT NOT NULL, society TEXT NOT NULL, revision TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS properties_owner ON properties(owner,kind);
         CREATE INDEX IF NOT EXISTS property_lot ON properties(lot);
+        CREATE TABLE IF NOT EXISTS property_photos(
+            property_id INTEGER PRIMARY KEY REFERENCES properties(id) ON DELETE CASCADE,
+            picture BLOB NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS property_photo_cleanup AFTER DELETE ON properties
+        BEGIN
+            DELETE FROM image_reviews WHERE kind=OLD.kind AND target=CAST(OLD.id AS TEXT);
+        END;
         CREATE TABLE IF NOT EXISTS property_businesses(
             lot INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
             branch INTEGER NOT NULL UNIQUE REFERENCES stock_branches(id) ON DELETE CASCADE);
@@ -65,7 +77,8 @@ def records(db,user,key=None):
     # Each lot's branches must belong to a single business. Buildings inherit
     # the lot's access rules, never its counts, assignments or watchlist.
     rights = auth.permissions(db,user)
-    query = """SELECT p.*,s.profile FROM properties p
+    query = """SELECT p.*,s.profile,EXISTS(SELECT 1 FROM property_photos WHERE property_id=p.id) AS photo
+               FROM properties p
                LEFT JOIN seedlings s ON s.id=p.seedling"""
     rows = db.execute(query+" WHERE p.id=?", (key,)) if key is not None else db.execute(query)
     links = {}
@@ -105,6 +118,61 @@ def access(db,user,key,write=False):
     if write and not row["editable"]:
         raise auth.AuthError()
     return row
+
+
+def compress_photo(data):
+    if not data or len(data)>MAX_UPLOAD:
+        raise ValueError("Choose a screenshot up to 16 MiB.")
+    if not profiles.IMAGE_SLOTS.acquire(blocking=False):
+        raise ValueError("Image processing is busy. Try again shortly.")
+    try:
+        with Image.open(io.BytesIO(data), formats=("PNG","JPEG","WEBP")) as source:
+            if source.width*source.height>24_000_000 or getattr(source,"is_animated",False):
+                raise ValueError("Choose one still screenshot up to 24 megapixels.")
+            source.thumbnail((960,960),Image.Resampling.LANCZOS)
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image.info.clear()
+        for size,quality in ((960,80),(960,67),(800,65),(640,60),(448,55)):
+            image.thumbnail((size,size),Image.Resampling.LANCZOS)
+            output = io.BytesIO()
+            image.save(output,"WEBP",quality=quality)
+            if output.tell()<=MAX_PHOTO:
+                return output.getvalue()
+        raise ValueError("Crop the screenshot and try again.")
+    except (Image.DecompressionBombError,OSError,SyntaxError,OverflowError) as exc:
+        raise ValueError("Choose a valid PNG, JPEG or WebP screenshot.") from exc
+    finally:
+        profiles.IMAGE_SLOTS.release()
+
+
+def read_photo(db,user,key):
+    access(db,user,key)
+    row = db.execute("SELECT picture FROM property_photos WHERE property_id=?", (key,)).fetchone()
+    if not row:
+        raise auth.AuthError("Screenshot unavailable.",404)
+    return row[0]
+
+
+def change_photo(db,user,key,action,picture):
+    place = access(db,user,key,True)
+    if action=="submit":
+        profiles.submit(db,place["kind"],key,user["id"],picture)
+    elif action=="withdraw":
+        db.execute("DELETE FROM image_reviews WHERE kind=? AND target=? AND submitter=?",
+                   (place["kind"],str(key),user["id"]))
+    elif action=="remove":
+        db.execute("DELETE FROM property_photos WHERE property_id=?", (key,))
+    else:
+        raise ValueError("Unknown screenshot action.")
+    return {"ok":True}
+
+
+def approve_photo(db,author,record):
+    key = int(record["target"])
+    place = access(db,author,key,True)
+    if place["kind"]!=record["kind"]:
+        raise ValueError("Property changed. Request a new screenshot.")
+    db.execute("INSERT OR REPLACE INTO property_photos VALUES(?,?)", (key,record["picture"]))
 
 
 def directory(db,user):

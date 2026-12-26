@@ -502,7 +502,10 @@ def review(db, data, token):
         author = db.execute("SELECT id,role FROM accounts WHERE id=? AND enabled=1", (uid,)).fetchone()
         if not author:
             raise ValueError("The submitting account is disabled.")
-        if record["kind"] == "society":
+        if record["kind"] in ("lot","building"):
+            from ssm_properties import approve_photo
+            approve_photo(db,author,record)
+        elif record["kind"] == "society":
             society(db, author, key, write=True)
             db.execute("INSERT OR REPLACE INTO society_logos(entity,picture) VALUES(?,?)", (key, picture))
         elif record["kind"] == "business":

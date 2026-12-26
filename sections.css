@@ -38,6 +38,14 @@
 .propertyTabs span,.propertyBadge{background:var(--field);padding:3px 9px;border-radius:12px;font-size:13px}
 .propertyBadge{color:var(--meadow)}
 .propertyCard{overflow-wrap:anywhere}
+.propertyPhoto{cursor:zoom-in}
+.propertyCard .propertyPhoto,.propertyPhotoEditor img,.propertyViewer img{display:block;width:100%;object-fit:contain;max-height:42vh;border-radius:12px;background:var(--field);margin:12px auto}
+.propertyGrid .propertyPhoto{height:180px}
+.propertyViewer{width:min(1020px,96vw)}
+.propertyViewer img{max-height:74vh}
+.propertyPhotoEditor fieldset{min-width:0;border:0;padding:0;margin:0}
+.propertyPhotoEditor input{display:block;width:100%;min-width:0}
+.propertyPhotoEditor .row{margin-top:16px}
 .propertyGrid .propertyCard{display:flex;flex-direction:column}
 .propertyGrid .propertyCard dl{flex:1;align-content:start}
 .propertyCard dl{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:18px 0;padding:16px 0;border-block:1px solid var(--edge)}
