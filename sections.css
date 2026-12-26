@@ -326,6 +326,46 @@
 .craftInput .craftRecipe{border-left:3px solid var(--meadow);padding:12px}
 .craftTimes>div{flex:1 1 120px}
 .craftTimes strong{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.planControls{margin:18px 0;align-items:end}
+.planControls label{flex:none}
+.planBody{font-size:14px;container-type:inline-size;font-variant-numeric:tabular-nums}
+.planMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--field);border-radius:12px;padding:16px 0}
+.planMetrics>div{display:grid;text-align:center;gap:2px}
+.planMetrics>div+div{border-left:1px solid var(--edge)}
+.planMetrics strong{font-size:clamp(20px,4cqw,28px);line-height:1.2;color:var(--sun)}
+.planMetrics small{font-size:clamp(11px,2cqw,14px)}
+.planTimes,.planNav,.planBody .craftCheck{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
+.planTimes{padding-top:14px;font-weight:600}
+.planNav{gap:5px;margin:16px 0 12px;padding-bottom:14px;border-bottom:1px solid var(--edge)}
+.planNav button{font-size:13px;padding:6px 12px;min-height:36px;border-color:transparent}
+.planNav button[aria-pressed=true]{background:var(--sun);color:var(--bg)}
+.planBody .planJump{padding:4px 10px;min-height:32px;font-size:13px;color:var(--sun)}
+.planPanel .craftCheck{flex-direction:row;color:var(--text);gap:8px;min-height:36px;cursor:pointer}
+.planPanel>label.grow{margin:18px 0}
+.planPanel select{max-width:100%;min-width:0;text-overflow:ellipsis}
+.planPanel .craftLine>*{min-width:0}
+.planPanel .craftLine>div>small,.planStep summary small{display:block;font-size:13px;font-weight:400}
+.planBody .planWarnings{margin-top:14px;padding:0 14px;background:var(--field);border-left:3px solid var(--orange)}
+.planWarnings summary{color:var(--loss)}
+.planStep{border-bottom:1px solid var(--edge);scroll-margin-top:15px}
+.planStep>summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12px}
+.planStep>summary::-webkit-details-marker{display:none}
+.planStep>summary:after{content:'+';font-size:18px;color:var(--sun)}
+.planStep[open]>summary:after{content:'−'}
+.planIndex{width:28px;height:28px;display:grid;place-items:center;border-radius:50%;font-size:12px;background:var(--raised);color:var(--muted)}
+.planStep summary img{float:left;margin-right:12px}
+.planInside{padding:8px 16px;background:var(--field);border-radius:12px;margin-bottom:12px}
+.planInside h4{margin:12px 0 0}
+.planBranch>summary small{margin-left:12px}
+.planChildren{border-left:2px solid var(--edge);padding-left:14px;container-type:inline-size}
+@container (max-width:440px){
+  .planStep>summary{gap:7px}
+  .planStep summary img{width:26px;height:26px;margin-right:6px}
+  .planChildren{padding-left:6px}
+  .planNav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .planNav button{padding-inline:2px}
+  .planInside{padding:6px 9px}
+}
 @container (max-width:430px){.craftFlow{grid-template-columns:1fr}.craftInput .craftRecipe{padding:7px 0 7px 7px;border-width:0 0 0 2px;border-radius:0}}
 @media(max-width:760px){
   .craftGrid{grid-template-columns:minmax(0,1fr);gap:12px}

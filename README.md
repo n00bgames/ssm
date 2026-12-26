@@ -193,6 +193,17 @@ Real game exports, databases and secrets are private and excluded from version c
 
 Open **Crafting** after signing in to browse items, compare recipes and machines, and follow prerequisite skills and training books. Enter the number of units you need to see whole batches, materials, surplus and base times. Expand an ingredient to plan that step separately. The public demo uses fictional data.
 
+### Plan a production chain
+
+Open **Crafting → Progressions** and pick an item or machine. You can also choose **Plan full progression** on its detail page. Enter a quantity, then open a step to see its inputs, station, skill prerequisites and which of your Seedlings qualify. **Tree** traces each branch. The step numbers point to shared batches in the build order.
+
+- **Materials** combines demand before rounding up whole batches. It lists surplus, byproducts and chance outputs separately. Plans start with no inventory deductions.
+- **Machines** assumes you have the workstations. Select **Build first** to include one copy of a station and its production chain. Check the warnings for equipment you must supply to break a circular dependency.
+- **Skills** shows the highest required levels across the plan. Different Seedlings can cover different steps.
+- **Routes** lets you choose alternate recipes and compatible workstations. Review the new totals after switching. Times assume sequential work at catalog speeds. Choices last until you reset the plan or reload the page.
+
+In **Explore demo**, try five units of Basin Tea. Select **Build first** for the Tea Kettle to see how equipment changes the shopping list. This example uses fictional materials.
+
 ### Installing the game catalog
 
 The repository and Docker image exclude SEED game data and artwork. Visit [TacoSeed’s SEED Tools](https://seed.tacobuild.com/) for game information and data access. The [Game Data API reference](https://seed.tacobuild.com/resource/api) describes TacoSeed’s separate, key-based API. SSM currently imports the extracted files shared by TacoSeed and does not call the API.

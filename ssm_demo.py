@@ -37,6 +37,7 @@ def crafting():
             "pot": dict(id=5, name="Tea Kettle", category="Machines", machine=True),
             "guide": dict(id=6, name="Brewing Basics", category="Books",
                           book=dict(skill="brew", low=1, high=10)),
+            "tin": dict(id=11, name="River Tin", category="Materials"),
         },
         "skills": {
             "garden": dict(id=7, name="Garden Lore", category="Gardening", max=30, xp=240),
@@ -48,6 +49,8 @@ def crafting():
                  unresolved=[], manual=300, auto=600, skill="brew", level=5, trains=["brew"]),
             dict(id=10, inputs=[["bud", 2]], outputs=[["leaf", 1, 100]], machines=["press"],
                  unresolved=[], manual=120, auto=None, skill="garden", level=1, trains=["garden"]),
+            dict(id=12, inputs=[["tin", 4]], outputs=[["pot", 1, 100]], machines=["press"],
+                 unresolved=[], manual=480, auto=None, skill="garden", level=3, trains=["garden"]),
         ],
     }
     for group in ("items", "skills"):
@@ -61,6 +64,7 @@ def crafting_icon(key):
     shapes = {
         "tea.svg": "M9 25H46V36Q46 50 28 50T9 36Z M46 29H51Q62 36 46 41 M19 17L23 9 M31 17L35 9",
         "bud.svg": "M32 55V36M32 40Q7 38 9 15Q32 16 32 40Q30 11 54 9Q57 35 32 40Z",
+        "tin.svg": "M8 34L26 15L54 21L56 34L37 51L7 45Z M8 34L37 40L54 21M37 40V51",
         "leaf.svg": "M10 51Q4 9 54 9Q54 54 10 51L43 20M26 35V23M26 35H38",
         "press.svg": "M9 54H55M14 54V14H50V54M32 14V30M22 30H42M24 43H40",
         "pot.svg": "M16 49Q7 23 31 23T47 49Z M19 26Q28 -4 43 26 M49 39L57 24H52L45 31",
