@@ -6,7 +6,7 @@ The optional [Newsroom setup guide](NEWSROOM.md) covers private Discord intake, 
 
 ## Android companion
 
-The [Android WebView client](android/README.md) opens your live SSM installation with its existing sign-in, registration, demo and dashboard. It supports Android 8.0 and newer. Build it for your own HTTPS origin. Web updates appear the next time the site loads. The APK needs a network connection.
+The [Android WebView client](android/README.md) opens your live SSM installation with its existing sign-in, registration, demo and dashboard. On Android 8.0 or newer with an up-to-date WebView, tap the gear above the page to test and save a self-hosted HTTPS server. Each server keeps its own sign-in. Web updates appear the next time the site loads. The APK needs a network connection.
 
 ## Install on Windows or Linux
 

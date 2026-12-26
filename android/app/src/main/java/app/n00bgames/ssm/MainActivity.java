@@ -2,12 +2,15 @@ package app.n00bgames.ssm;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -29,36 +32,87 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
 import java.util.LinkedHashSet;
 import java.util.Set;
 
 public final class MainActivity extends Activity {
     static final int PICK = 101, SAVE = 102;
-    private final Site site = new Site(BuildConfig.SITE);
+    private final Site defaultSite = new Site(BuildConfig.SITE);
+    private Site site;
+    private CookieManager cookies;
+    private AlertDialog serverDialog;
     private WebView web;
     private ProgressBar progress;
     private LinearLayout offline;
     private ValueCallback<Uri[]> upload;
     private boolean multiple;
     private Downloads downloads;
-    private String retry = BuildConfig.SITE + "/";
+    private String retry;
     private boolean loadFailed;
 
     @Override
     @SuppressLint("SetJavaScriptEnabled")
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        SharedPreferences prefs = getSharedPreferences("server", MODE_PRIVATE);
+        web = new WebView(this);
+        try {
+            site = new Site(prefs.getString("origin", defaultSite.origin));
+            if (!site.origin.equals(defaultSite.origin)) {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    WebViewCompat.setProfile(web, site.profileName());
+                    cookies = WebViewCompat.getProfile(web).getCookieManager();
+                } else throw new UnsupportedOperationException();
+            }
+        } catch (IllegalArgumentException | UnsupportedOperationException | IllegalStateException e) {
+            // Never open a custom server in the original installation's profile.
+            web.destroy();
+            web = new WebView(this);
+            site = defaultSite;
+            prefs.edit().remove("origin").apply();
+            notice(R.string.profiles_required);
+        }
+        if (cookies == null) cookies = CookieManager.getInstance();
+        retry = site.origin + "/";
+        LinearLayout screen = new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        Button server = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        server.setAllCaps(false);
+        server.setSingleLine();
+        server.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        server.setText(site.authority);
+        server.setContentDescription(getString(R.string.server_bar, site.authority));
+        server.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        server.setPadding(dp(16), 0, dp(16), 0);
+        server.setCompoundDrawablePadding(dp(12));
+        server.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_settings, 0);
+        server.setOnClickListener(v -> {
+            if (downloads.busy()) { notice(R.string.busy); return; }
+            boolean profiles = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
+            serverDialog = ServerSettings.show(this, site, defaultSite, profiles, selected -> {
+                if (downloads.busy()) { notice(R.string.busy); return; }
+                SharedPreferences.Editor edit = prefs.edit();
+                if (selected.origin.equals(defaultSite.origin)) edit.remove("origin");
+                else edit.putString("origin", selected.origin);
+                edit.apply();
+                serverDialog.dismiss();
+                recreate();
+            });
+        });
+        screen.addView(server, ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(getColor(R.color.background));
         if (Build.VERSION.SDK_INT >= 35) {
-            root.setOnApplyWindowInsetsListener((view, insets) -> {
+            screen.setOnApplyWindowInsetsListener((view, insets) -> {
                 var padding = insets.getInsets(WindowInsets.Type.systemBars() |
                         WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 view.setPadding(padding.left, padding.top, padding.right, padding.bottom);
                 return WindowInsets.CONSUMED;
             });
         }
-        web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.background));
         web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
         root.addView(web);
@@ -90,7 +144,8 @@ public final class MainActivity extends Activity {
         });
         offline.addView(reload);
         root.addView(offline);
-        setContentView(root);
+        screen.addView(root, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        setContentView(screen);
 
         WebSettings settings = web.getSettings();
         settings.setAllowFileAccess(false);
@@ -100,8 +155,8 @@ public final class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
-        downloads = new Downloads(this, web);
+        cookies.setAcceptThirdPartyCookies(web, false);
+        downloads = new Downloads(this, web, site);
         web.setDownloadListener((url, agent, disposition, type, length) -> {
             if (site.contains(web.getUrl()) && site.export(url)) downloads.fetch(url);
             else notice(R.string.save_error);
@@ -147,7 +202,7 @@ public final class MainActivity extends Activity {
                     offline.setVisibility(View.GONE);
                     downloads.connect();
                 }
-                CookieManager.getInstance().flush();
+                cookies.flush();
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -194,7 +249,7 @@ public final class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
         }
-        web.loadUrl(BuildConfig.SITE + "/");
+        web.loadUrl(retry);
     }
 
     private void showError() {
@@ -250,7 +305,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         web.onPause();
-        CookieManager.getInstance().flush();
+        cookies.flush();
         super.onPause();
     }
 
@@ -260,6 +315,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (serverDialog != null) serverDialog.dismiss();
         finishUpload(null);
         downloads.close();
         ((ViewGroup)web.getParent()).removeView(web);

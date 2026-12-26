@@ -1,0 +1,24 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingHorizontal="24dp" android:paddingTop="12dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/server_help" android:textColor="#DEDCD2" android:textSize="15sp"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp" android:text="@string/server_address" android:textStyle="bold"
+            android:labelFor="@+id/address" android:textColor="@color/accent"/>
+        <EditText android:id="@id/address" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:inputType="textUri|textNoSuggestions" android:imeOptions="actionGo" android:singleLine="true"
+            android:importantForAutofill="no"
+            android:textSize="16sp" android:minHeight="52dp" android:maxLength="512"/>
+        <TextView android:id="@+id/testResult" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite" android:textSize="14sp" android:paddingVertical="6dp"/>
+        <Button android:id="@+id/testServer" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/test_server" android:textAllCaps="false" android:layout_marginTop="4dp"/>
+        <Button android:id="@+id/resetServer" android:layout_width="match_parent" android:layout_height="wrap_content"
+            style="?android:attr/borderlessButtonStyle" android:text="@string/reset_server" android:textAllCaps="false"
+            android:textColor="@color/accent"/>
+        <TextView android:id="@+id/defaultServer" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center" android:textSize="13sp" android:textColor="#C3C1B7" android:paddingBottom="12dp"/>
+    </LinearLayout>
+</ScrollView>
