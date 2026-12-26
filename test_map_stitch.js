@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {align,groups,compose,detectUI,maskPixels}=require('./map-stitch');
+const {align,groups,compose,detectUI,maskPixels,register,fillGaps}=require('./map-stitch');
 
 function terrain(offset=0,seed=1){
   const w=640,h=360,data=new Uint8ClampedArray(w*h*4);
@@ -31,6 +31,33 @@ test('flat, overlapping views register at the true translation in either order',
 test('unrelated terrain and low-detail frames stay separate',()=>{
   const blank=terrain();blank.data.fill(120);
   assert.equal(align([terrain(),terrain(0,91),blank],0).length,3);
+});
+
+function extend(base,frame){
+  const group={tiles:[{index:0,x:0,y:0}]};
+  const patch=compose([frame],group,0);
+  return fillGaps(base,patch,register(base,patch,[frame],group,0));
+}
+
+test('extensions fill a masked hole and expand the edge without replacing existing pixels',()=>{
+  const base=terrain();
+  for(let y=100;y<140;y++)for(let x=300;x<340;x++)base.data[(y*base.w+x)*4+3]=0;
+  base.data[(120*base.w+320)*4+3]=1;
+  const original=base.data.slice(),added=extend(base,terrain(224));
+  assert.deepEqual(base.data,original);
+  assert(!added.reason,added.reason);
+  const {x,y,s}=added.placement;
+  assert(Math.abs(x-300)<1&&Math.abs(y)<1&&Math.abs(s-1)<.002);
+  const alpha=(u,v)=>added.data[4*(Math.round((v-y)/s)*added.w+Math.round((u-x)/s))+3];
+  assert.equal(alpha(310,120),255);
+  assert.equal(alpha(320,120),0);
+  assert.equal(alpha(510,120),0);
+  assert.equal(alpha(720,120),255);
+});
+
+test('duplicate and unrelated screenshots cannot add a tile',()=>{
+  assert.match(extend(terrain(),terrain()).reason,/No new coverage/);
+  assert.match(extend(terrain(),terrain(0,91)).reason,/No reliable match/);
 });
 
 test('overlap reveals real pixels and absent coverage remains transparent',()=>{

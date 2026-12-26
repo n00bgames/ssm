@@ -1,4 +1,4 @@
-"""Hand-aligned screenshot maps. Draft and last published layouts share immutable tiles."""
+"""Screenshot maps. Draft and last published layouts share immutable tiles."""
 import json
 
 import ssm_auth as auth
@@ -115,8 +115,17 @@ def change(db,user,params,image=None):
         tile = db.execute("INSERT INTO map_tiles(map_id,picture) VALUES (?,?)",(key,blob)).lastrowid
         layer = data["layers"][index]
         layer["visible"] = True
-        layer["tiles"].append(dict(id=tile,w=w,h=h,scale=1,
-                                  x=number(float(params["x"])-w/2),y=number(float(params["y"])-h/2)))
+        if "extend" in params:
+            if not layer["tiles"] or params["extend"]!="1":
+                raise ValueError("Select a layer with existing coverage.")
+            # The encoder may downsample the uploaded patch. Keep its extent
+            # in map coordinates and paint it behind all prior coverage.
+            scale=number(float(params["width"])/w,0.1,5)
+            layer["tiles"].insert(0,dict(id=tile,w=w,h=h,scale=scale,
+                x=number(float(params["x"])),y=number(float(params["y"]))))
+        else:
+            layer["tiles"].append(dict(id=tile,w=w,h=h,scale=1,
+                                      x=number(float(params["x"])-w/2),y=number(float(params["y"])-h/2)))
     elif action in ("save","publish"):
         data = validate(params["data"],data)
         if action=="publish":

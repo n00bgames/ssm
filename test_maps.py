@@ -111,3 +111,31 @@ class MapTests(unittest.TestCase):
         with Image.open(io.BytesIO(data)) as out:
             self.assertEqual(out.getpixel((20,20))[3],0)
             self.assertEqual(out.getpixel((100,60))[3],255)
+
+    def test_extension_placed_behind_saved_coverage_without_moving_pins(self):
+        self.create()
+        m = self.upload(self.new())
+        layer = m["data"]["layers"][0]
+        layer["tiles"][0].update(x=75,y=130,scale=0.7)
+        layer["pins"].append(dict(x=92,y=144,label="Mill"))
+        live = self.update(m,"publish")
+        key = m["id"]
+        url = f'/api/maps/tile?id={key}&revision={live["revision"]}&extend=1&x=-190&y=20&layer='
+        f = io.BytesIO()
+        Image.new("RGB",(3300,825),"blue").save(f,"PNG")
+        blob = f.getvalue()
+        self.request(url+"0&width=2400",self.user,blob,403)
+        self.request(url+"1&width=2400",self.host,blob,400)
+        self.request(url+"0&width=nan",self.host,blob,400)
+        draft = self.request(url+"0&width=2400",self.host,blob)
+        self.request(url+"0&width=2400",self.host,blob,409)
+        updated = draft["data"]["layers"][0]
+        self.assertEqual(updated["pins"],layer["pins"])
+        self.assertEqual(updated["tiles"][1:],layer["tiles"])
+        tile = updated["tiles"][0]
+        self.assertEqual((tile["x"],tile["y"]),(-190,20))
+        self.assertEqual(tile["w"]*tile["scale"],2400)
+        self.assertEqual(self.request(f"/api/maps?id={key}",self.user)["data"],live["data"])
+        self.request(f'/api/maps/tile?id={key}&tile={tile["id"]}',self.user,status=404)
+        self.update(draft,"publish")
+        self.assertEqual(self.request(f"/api/maps?id={key}",self.user)["data"],draft["data"])

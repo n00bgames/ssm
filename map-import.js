@@ -1,16 +1,43 @@
 'use strict';
 
 // Originals remain local. Only the reviewed composite goes to the normal draft endpoint.
-function mapImport(layerName,upload){
+function mapImport(layerName,upload,getReference){
   const dlg=el('dialog',undefined,'mapImport'),files=imageInput(),mode=el('select');
   const status=el('p','','muted'),error=el('p','','bad'),editor=el('div'),result=el('div');
   const inputBar=el('fieldset'),group=el('select'),shot=el('select'),preview=el('canvas'),source=el('canvas');
   const summary=el('p'),metrics=el('small'),confirmReview=el('input'),review=el('label',undefined,'mapToggle');
   const zoom=el('input'),viewport=el('div',undefined,'stitchPreview');
   let worker,images=[],boxes=[],initial=[],parts=[],start,working=false,saving=false;
+  let reference,placement;
+  const patch=el('canvas'),comparison=el('select');
+  option(comparison,'combined','Combined map');
+  option(comparison,'highlight','Highlight additions');
+  option(comparison,'before','Existing coverage');
+  option(comparison,'after','New coverage only');
+  function compare(view){
+    const {raster}=reference;
+    const {x,y,s}=placement;
+    const left=Math.min(0,x),top=Math.min(0,y);
+    const w=Math.max(raster.width,x+s*patch.width)-left;
+    const h=Math.max(raster.height,y+s*patch.height)-top;
+    const scale=Math.min(1,4600/Math.max(w,h),Math.sqrt(12000000/(w*h)));
+    preview.width=Math.ceil(w*scale);preview.height=Math.ceil(h*scale);
+    const ctx=preview.getContext('2d');
+    ctx.scale(scale,scale);ctx.translate(-left,-top);
+    if(view!=='before'){
+      ctx.drawImage(patch,x,y,s*patch.width,s*patch.height);
+      if(view==='highlight'){
+        ctx.globalCompositeOperation='source-atop';
+        ctx.fillStyle='rgba(177,255,58,.75)';ctx.fillRect(x,y,patch.width*s,patch.height*s);
+        ctx.globalCompositeOperation='source-over';
+      }
+    }
+    if(view!=='after')ctx.drawImage(raster,0,0);
+  }
+  comparison.onchange=()=>compare(comparison.value);
   files.multiple=true;status.role='status';error.role='alert';
   option(mode,'0.91','Angled SEED camera');option(mode,'0','Flat screenshots');
-  dlg.setAttribute('aria-label','Auto-stitch and clean');
+  dlg.setAttribute('aria-label',getReference?'Extend layer':'Auto-stitch and clean');
   function lock(message=''){
     status.textContent=message;working=!!message;
     inputBar.disabled=working;editor.inert=working;result.inert=working;
@@ -23,7 +50,8 @@ function mapImport(layerName,upload){
     for(const image of images)URL.revokeObjectURL(image.src);
     images=[];parts=[];boxes=[];start=null;
     result.hidden=editor.hidden=true;
-    source.width=preview.width=1;
+    source.width=preview.width=patch.width=1;
+    reference=placement=null;
   }
   dlg.oncancel=e=>{if(saving)e.preventDefault()};
   dlg.onclose=()=>{clear();dlg.remove()};
@@ -78,7 +106,8 @@ function mapImport(layerName,upload){
   }
   function render(){
     confirmReview.checked=false;add.disabled=download.disabled=true;
-    lock('Combining visible pixels…');
+    placement=null;error.textContent='';
+    lock(getReference?'Matching this group to existing coverage…':'Combining visible pixels…');
     worker.postMessage({action:'render',index:Number(group.value)});
   }
   group.onchange=render;
@@ -97,13 +126,28 @@ function mapImport(layerName,upload){
       }
       render();
     }else{
-      preview.width=data.w;preview.height=data.h;
-      preview.getContext('2d').putImageData(new ImageData(data.data,data.w,data.h),0,0);
+      const target=getReference?patch:preview;
       const part=parts[Number(group.value)];
+      if(data.reason){
+        result.hidden=false;summary.textContent=data.reason;metrics.textContent='';
+        comparison.parentElement.hidden=viewport.hidden=review.hidden=true;
+        add.disabled=download.disabled=true;
+        lock();return;
+      }
+      target.width=data.w;target.height=data.h;
+      target.getContext('2d').putImageData(new ImageData(data.data,data.w,data.h),0,0);
+      comparison.parentElement.hidden=!getReference;viewport.hidden=review.hidden=false;
       summary.textContent=parts.length>1?
         (part.conflict?'Conflicting positions. ':'')+parts.length+' separate groups. Add a bridging shot with more shared ground or review each group separately.':
         part.tiles.length>1?'All shots connected. Check roads and building edges for seams.':'One screenshot. Review the masked areas.';
       metrics.textContent=part.links.map(l=>'Shots '+(l.a+1)+' ↔ '+(l.b+1)+' · '+l.zones+' matching areas · median offset error '+l.residual.toFixed(1)+' px').join('  /  ');
+      if(getReference){
+        placement=data.placement;
+        comparison.value='highlight';compare('highlight');
+        summary.textContent='Green marks new coverage. Compare the edges and landmarks before saving.'+
+          (parts.length>1?' This batch has '+parts.length+' groups. Only the selected group will be added.':'');
+        metrics.textContent=placement.zones+' matching areas · median offset error '+placement.residual.toFixed(1)+' px';
+      }
       result.hidden=false;download.disabled=false;add.disabled=true;
       zoom.value=100;zoom.oninput();viewport.scrollTo(0,0);
       lock();status.textContent='Ready for review. Nothing uploaded.';
@@ -133,28 +177,46 @@ function mapImport(layerName,upload){
         frames.push({w,h,data:ctx.getImageData(0,0,w,h).data});
         canvas.width=1;
       }
+      let base;
+      if(getReference){
+        lock('Reading the existing layer…');
+        reference=await getReference();
+        if(!dlg.open)return;
+        const {raster}=reference,w=raster.width,h=raster.height;
+        base={w,h,data:raster.getContext('2d').getImageData(0,0,w,h).data};
+      }
       worker=new Worker('map-stitch.js');
       worker.onerror=()=>fail('Stitching failed. Try fewer screenshots or crop manually.');
       worker.onmessage=receive;
-      worker.postMessage({action:'load',frames},frames.map(f=>f.data.buffer));
+      const buffers=frames.map(f=>f.data.buffer);
+      if(base)buffers.push(base.data.buffer);
+      worker.postMessage({action:'load',frames,base},buffers);
     }catch(e){clear();fail(e.message)}
   };
   zoom.type='range';zoom.min=100;zoom.max=500;zoom.step=25;
   zoom.oninput=()=>{preview.style.width=zoom.value+'%'};
-  const encode=type=>new Promise((resolve,reject)=>preview.toBlob(b=>b?resolve(b):reject(Error('Unable to export this image.')),type,0.96));
+  const encode=(type,target=preview)=>new Promise((resolve,reject)=>target.toBlob(b=>b?resolve(b):reject(Error('Unable to export this image.')),type,0.96));
   const download=button('Download PNG',async()=>{
     try{
-      const a=el('a');a.href=URL.createObjectURL(await encode('image/png'));
+      if(getReference)compare('combined');
+      const png=encode('image/png');
+      if(getReference)compare(comparison.value);
+      const a=el('a');a.href=URL.createObjectURL(await png);
       a.download='map-group-'+(Number(group.value)+1)+'.png';a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),30000);
     }catch(e){fail(e.message)}
   });
-  const add=button('Add group to draft',async()=>{
-    if(!confirmReview.checked||working)return;
+  const add=button(getReference?'Extend draft':'Add group to draft',async()=>{
+    if(!confirmReview.checked||working||(getReference&&!placement))return;
     saving=true;lock('Saving this group…');error.textContent='';
     try{
-      const blob=await encode('image/webp');
+      const blob=await encode('image/webp',getReference?patch:preview);
       if(blob.size>16*1024*1024)throw Error('Use a smaller group for the draft.');
+      if(getReference){
+        const {x,y,density}=reference;
+        await upload(blob,{x:x+placement.x/density,y:y+placement.y/density,width:patch.width*placement.s/density});
+        dlg.close();return;
+      }
       await upload(blob);
       lock();status.textContent='Saved to the draft. Review placement on the map before publishing.';
       confirmReview.checked=false;
@@ -173,12 +235,13 @@ function mapImport(layerName,upload){
     row(labeled('Original',shot),button('Clear masks on shot',()=>{boxes[Number(shot.value)]=[];change()}),
       button('Reset masks on shot',()=>{boxes[Number(shot.value)]=structuredClone(initial[Number(shot.value)]);change()})),source);
   editor.append(masks,button('Rebuild preview',align));
-  result.append(summary,row(labeled('Group',group),labeled('Zoom',zoom)),metrics,viewport,
+  result.append(summary,row(labeled('Group',group),labeled('Comparison',comparison),labeled('Zoom',zoom)),metrics,viewport,
     note('The checkerboard marks missing coverage. Nothing is painted into gaps. Angled roofs and trees can shift relative to the ground.'),
     review,row(add,download));
   editor.hidden=result.hidden=true;
-  dlg.append(row(el('h2','Auto-stitch · '+layerName),close),
-    note('Choose 1–8 shots with about half the ground in common. Keep zoom, angle and lighting consistent. Review the suggested masks for chat, portraits and labels. Originals stay on this device. Adding a group also saves pending map edits.'),
+  dlg.append(row(el('h2',(getReference?'Extend layer · ':'Auto-stitch · ')+layerName),close),
+    note((getReference?'Choose 1–8 new shots overlapping this layer. Only new coverage is saved, behind existing tiles. ':'Choose 1–8 shots with about half the ground in common. ')+
+      'Keep zoom, angle and lighting consistent. Review the suggested masks for chat, portraits and labels. Originals stay on this device. Adding a group also saves pending map edits.'),
     inputBar,status,error,editor,result);
   document.body.append(dlg);dlg.showModal();
 }
