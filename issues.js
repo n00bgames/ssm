@@ -40,7 +40,9 @@ async function manageIssues(id,page){
   const box=el('article'),title=el('input'),summary=el('textarea'),files=el('input'),
     ordered=el('ol'),status=el('p'),form=el('div',undefined,'issueForm');
   box.append(row(el('h3','New issue'),open('Public archive ↗','/issues')),
-    note('Save a private draft, check the pages, then publish to the front page, archive and /ssm news.'));
+    importGuide('Import a newspaper',
+      'Choose one PDF or upload PNG, JPEG or WebP pages. Put the cover first, check the order and save a private draft. Preview before publishing to the front page, archive and /ssm news.',
+      'Up to 24 pages and 32 MiB total. Image pages can be up to 24 MP each. Only rendered pages are saved.'));
   title.maxLength=120;title.required=true;summary.maxLength=400;summary.rows=2;
   files.type='file';files.multiple=true;files.accept='application/pdf,image/png,image/jpeg,image/webp';
   for(const [caption,input] of [['Issue title',title],['Short description (optional)',summary],['One PDF or ordered images',files]]){
@@ -76,7 +78,7 @@ async function manageIssues(id,page){
       await refresh();
     }finally{status.textContent=''}
   });
-  box.append(form,note('Up to 24 pages and 32 MiB total. Use PNG, JPEG or WebP up to 24 MP each. The first page is the cover. Only rendered pages are saved.'),ordered,row(save,status));
+  box.append(form,ordered,row(save,status));
   page.append(box,el('h3','Issues · '+issues.length));
   for(const issue of issues){
     const card=el('article',undefined,'issueEntry'),img=el('img'),body=el('div'),live=!!issue.published;

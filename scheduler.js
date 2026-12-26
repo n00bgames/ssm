@@ -416,7 +416,9 @@ function scheduleEditor(entries,original,selected){
       }catch(e){status.textContent=e.message}
     }
     aside.replaceChildren(el('h3',target?'Import priorities':'Import block'),
-      note(target?'This replaces only this event’s priority list.':'Creates a one-hour event on '+day+'. You can adjust its hours after import.'),
+      importGuide('SEED Scheduler → Event → Priorities → Copy',
+        'Paste one priority list or choose its JSON file. '+(target?'Import priorities replaces this event’s list.':'Import priorities creates a one-hour event on '+day+'. Set the name, days and hours before saving.'),
+        '1–200 priorities · Up to 128 KiB. ID 0 means Anything. Names assigned to IDs are shared when you save.'),
       labeled('Scheduler JSON',input),labeled('Or choose a JSON file',file),status,
       row(button('Import priorities',load,'primary'),button('Back',inspect)));
     aside.scrollTop=0;input.focus();

@@ -16,6 +16,8 @@ header img{width:175px;max-width:50vw}
 h1,h2,p{margin:0}h1{font-size:clamp(23px,5vw,30px);letter-spacing:-.6px;overflow-wrap:anywhere}
 h2{font-size:19px}p,small{color:#c3c1b7}p{margin:6px 0 12px}
 .flag{color:#b4dc66;font-weight:700;letter-spacing:.1em;text-transform:uppercase;font-size:12px}
+.scanGuide{border-left:4px solid #b4dc66;background:#1b1b1a;padding:12px 16px;border-radius:12px;margin:12px 0}
+.scanGuide strong{color:#b4dc66}
 section,details{padding:clamp(14px,3vw,24px);margin:12px 0;background:#272726;border:1px solid #484742;border-radius:18px}
 summary{font-weight:650;font-size:17px;cursor:pointer}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:14px;margin:16px 0}
@@ -59,7 +61,11 @@ Until then, only your main Seedling profile is available. Sign in again after ap
 </section>
 <section>
 <h2>Character screenshot</h2>
-<p>Upload or paste a PNG, JPEG or WebP up to 5 MiB. Your draft image stays private until your account is approved. A Host then reviews it as a Seedling portrait.</p>
+<aside class="scanGuide">
+  <strong>Import a Seedling portrait</strong>
+  <p>Crop a screenshot to your main character. Upload or paste the image, check the preview and choose Save profile.</p>
+  <small>PNG, JPEG or WebP up to 5 MiB. Your draft image stays private until your account is approved. A Host then reviews the portrait.</small>
+</aside>
 <div class="portrait">
 <img id="preview" hidden alt="Your draft portrait">
 <label>Choose screenshot<input id="portrait" type="file" accept="image/png,image/jpeg,image/webp"></label>

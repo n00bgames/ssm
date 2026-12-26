@@ -3,6 +3,22 @@
 .scanGuide h3{margin:0 0 8px}
 .scanGuide strong{color:var(--meadow)}
 .scanGuide p{margin:6px 0;line-height:1.5}
+.scanGuide small{display:block;color:var(--muted);line-height:1.5}
+.scanGuide>button,.scanGuide>code{display:block;margin-top:12px;white-space:normal}
+.scanGuide p:last-child{margin-bottom:0}
+.compactGuide{flex-basis:100%;margin:0;padding:10px 14px;font-size:14px}
+#reportGuides{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+#reportGuides .scanGuide{margin:0}
+.downloadGuide .downloadWarning{color:var(--sun);font-weight:600}
+.downloadGuide code,.downloadGuide kbd{color:var(--text);font-size:.95em}
+#nameField{position:relative;min-width:0}
+.destinationInput{display:flex;margin-top:7px}
+#entityName{flex:1;min-width:0;border-radius:10px 0 0 10px}
+#showNames{border-radius:0 10px 10px 0;flex:0 0 44px;width:44px;font-size:20px;padding:0 10px}
+#importNames{position:absolute;top:calc(100% + 4px);left:0;right:0;max-height:min(270px,40vh);overflow-y:auto;overscroll-behavior:contain;z-index:5;border:1px solid var(--field-edge);background:var(--raised);border-radius:10px;box-shadow:0 8px 20px #0005}
+#importNames [role=option]{padding:12px 14px;cursor:pointer;overflow-wrap:anywhere}
+#importNames [aria-disabled]{cursor:default}
+#importNames [role=option]:not([aria-disabled]):hover,#importNames [aria-selected=true]{background:var(--sun);color:var(--bg)}
 .production>.panel>.row{align-items:end;margin-top:14px}
 .production .grow select,.productionEditor input{display:block;width:100%;min-width:0}
 .productionEditor{width:min(1030px,96vw)}
