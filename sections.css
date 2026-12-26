@@ -20,6 +20,7 @@
 #importNames [aria-disabled]{cursor:default}
 #importNames [role=option]:not([aria-disabled]):hover,#importNames [aria-selected=true]{background:var(--sun);color:var(--bg)}
 .production>.panel>.row{align-items:end;margin-top:14px}
+.branchScan .row{margin:14px 0 4px}
 .production .grow select,.productionEditor input{display:block;width:100%;min-width:0}
 .productionEditor{width:min(1030px,96vw)}
 .productionEditor .stockShots img{margin:auto;height:auto;max-height:58vh}
