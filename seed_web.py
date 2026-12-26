@@ -166,7 +166,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                         return self.icon(params.get("id", ""), True)
                     if route not in ("/api/session", "/api/profiles", "/api/entities",
                             "/api/entity-profile", "/api/analytics", "/api/rows", "/api/export",
-                            "/api/chart-transactions", "/api/healthcare", "/api/stockpiles", "/api/stockpiles/count", "/api/picture"):
+                            "/api/chart-transactions", "/api/healthcare", "/api/stockpiles", "/api/stockpiles/count",
+                            "/api/stockpiles/planning", "/api/picture"):
                         raise auth.AuthError("Unavailable in the example world.")
                     with closing(ssm_demo.open_demo()) as demo:
                         return self.read_api(demo, ssm_demo.USER, route, params, demo_showcase)
@@ -310,10 +311,12 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 rights = auth.permissions(db, user)
                 return self.js([item for item in entities(db) if user["role"] == "host" or
                                 "reports.view" in rights.get((item["entity"], item["entity_kind"]), set())])
-            if path in ("/api/stockpiles", "/api/stockpiles/count"):
+            if path in ("/api/stockpiles", "/api/stockpiles/count", "/api/stockpiles/planning"):
                 with db:
                     db.execute("BEGIN")
-                    result = (ssm_branches.count if path.endswith("/count") else ssm_stockpiles.summary)(db, user, p)
+                    reader = {"/api/stockpiles/count": ssm_branches.count,
+                              "/api/stockpiles/planning": ssm_stockpiles.planning}.get(path, ssm_stockpiles.summary)
+                    result = reader(db, user, p)
                 return self.js(result)
             if path == "/api/healthcare":
                 with db:

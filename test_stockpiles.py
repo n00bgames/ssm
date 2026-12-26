@@ -41,6 +41,34 @@ class StockpileTests(unittest.TestCase):
             self.assertEqual((len(item["history"]), item["replenish"], item["remaining"]), (window, 90, 15))
         self.request("/demo/api/stockpiles", body=self.goal, status=403)
 
+    def test_planner_scopes_latest_only_and_demo(self):
+        path = "/api/stockpiles/planning"
+        query = path+"?entity=Oak&kind=society"
+        self.create()
+        self.inventory()
+        self.request(path, status=401)
+        self.assertEqual(self.request(path, self.user), [])
+        self.request(query, self.user, status=403)
+        self.rule("role:citizen", "society", {"reports.view": "allow"})
+        self.request(self.endpoint, self.host, self.goal)
+        self.assertEqual(self.request(path, self.user), [
+            dict(entity="Oak", kind="society", branch=None, name=None)])
+        data = self.request(query+"&end=2376", self.user)
+        self.assertEqual(data["latest"], 2400)
+        self.assertFalse(data["stale"])
+        self.assertEqual({r["resource"]:(r["quantity"], r["minimum"]) for r in data["items"]},
+                         {"Grain":(60,70), "Timber":(0,0), "Salt":(12,0)})
+        self.request(query+"&branch=1", self.host, status=400)
+        with closing(connect(self.path)) as db, db:
+            db.execute("UPDATE reports SET end_hour=2448 WHERE entity_kind='society'")
+        self.assertTrue(self.request(query, self.user)["stale"])
+        self.rule("user:"+str(self.uid), "society", {"reports.view": "deny"})
+        self.request(query, self.user, status=403)
+        self.assertEqual(self.request(path, self.user), [])
+        demo = self.request("/demo"+path, self.host)
+        self.assertEqual({i["name"] for i in demo}, {None, "Market", "Riverside"})
+        self.request("/demo"+query, self.host, status=403)
+
     def test_snapshots(self):
         self.create()
         self.inventory()

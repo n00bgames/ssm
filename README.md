@@ -185,7 +185,7 @@ Select an item to set the branch minimum and target. **Business totals** combine
 
 ## Limitations and next steps
 
-SSM runs on a single server. See [GitHub Actions](https://github.com/n00bgames/ssm/actions/workflows/ci.yml) for the latest build results. Enter entity names consistently because renaming is unavailable. Export metadata can leave reporting windows incomplete. Historical revisions require manual review. Crafting calculations use snapshot recipes and do not check society inventory. Resource totals reflect recorded events only. Aggregate rates and skills describe the society as a whole. No exact real-time epoch is established.
+SSM runs on a single server. See [GitHub Actions](https://github.com/n00bgames/ssm/actions/workflows/ci.yml) for the latest build results. Enter entity names consistently because renaming is unavailable. Export metadata can leave reporting windows incomplete. Historical revisions require manual review. Crafting uses snapshot recipes. Progressions can account for recorded inventory. Resource totals reflect recorded events only. Aggregate rates and skills describe the society as a whole. No exact real-time epoch is established.
 
 Real game exports, databases and secrets are private and excluded from version control. Synthetic tests only are bundled. No official affiliation with SEED is claimed.
 
@@ -203,6 +203,14 @@ Open **Crafting → Progressions** and pick an item or machine. You can also cho
 - **Routes** lets you choose alternate recipes and compatible workstations. Review the new totals after switching. Times assume sequential work at catalog speeds. Choices last until you reset the plan or reload the page.
 
 In **Explore demo**, try five units of Basin Tea. Select **Build first** for the Tea Kettle to see how equipment changes the shopping list. This example uses fictional materials.
+
+### Plan with inventory
+
+Choose one society or business branch under **Inventory source**. You need permission to view its reports. SSM uses the latest society snapshot or the selected branch’s latest finished count. Drafts, other branches and business-wide totals stay separate. Use **Refresh** after an import. If the snapshot trails the latest report or finished count by at least 48 simulation hours, deductions pause until you opt in. A dash means the snapshot has no reading for that item. Ambiguous and unmatched names are listed separately and excluded.
+
+Enter the **total target** you want on hand. SSM subtracts existing finished units, then applies available components and raw materials once before rounding each batch. Under **Inventory**, set **Use up to** to limit an item or enter zero to exclude it. You can also protect watchlist minimums for inputs. The plan never reserves supplies or changes recorded counts.
+
+From **Stockpiles**, open a watched item below target and choose **Plan restock** to carry over the source and total target. This shortcut requires a current reading and a unique catalog match with a recipe. In the demo, Willow Basin has two of the five Basin Teas it wants. Its Pressed Leaf and Willow Bud stock leaves seven more buds to gather.
 
 ### Installing the game catalog
 
