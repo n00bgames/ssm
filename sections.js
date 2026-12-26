@@ -585,6 +585,7 @@ function directory(kind){
         chooseEntity();
         state.tab=tab;
         await load();
+        $('tabs').querySelector('.active')?.focus({preventScroll:true});
         $('rangePanel').scrollIntoView();
       };
       if(index>=0)box.append(button('Branches & stock',()=>reportTab('Stockpiles')));

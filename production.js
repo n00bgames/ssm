@@ -1,5 +1,13 @@
 'use strict';
 
+function productionScan(open){
+  const card=importGuide('Scan production and consumption',
+    'Copy the branch Overview showing Total Items Crafted, Produced Items and Used Resources for the last 7 taus. Paste here with Ctrl+V or ⌘V, then check the date and both columns.',
+    'One PNG, JPEG or WebP up to 8 MiB and 12 MP. Crop out unrelated information.');
+  addScanActions(card,files=>open(null,files[0]));
+  return card;
+}
+
 // A rolling window is an observation. Never sum it with its neighbours or mutate inventory.
 function renderProduction(target,range){
   const path='/api/production', scope={entity:state.data.entity,kind:'business'};
@@ -8,16 +16,26 @@ function renderProduction(target,range){
   let serial=0;
   header.append(el('h2','Production · '+scope.entity),
     note('Each report covers the last 7 taus at the selected branch. Dates filter by the ending tau. Overlapping reports stay separate.'),controls);
+  const scanner=el('div');
+  header.append(scanner);
   view.append(header,body);target.append(view);
   async function refreshProduction(key,selected){
     const run=++serial;
     body.replaceChildren(note('Reading reports…'));
     controls.replaceChildren();
+    scanner.replaceChildren();
     try{
       const data=await api(path+'?'+range+(key?'&branch='+key:''));
       if(run!==serial||!view.isConnected)return;
+      if(!data.editable)scanner.append(note('Read only. Ask a Host for permission to manage branches, counts, production and targets to scan screenshots.'));
       if(!data.branch){
-        body.replaceChildren(note('Create a branch under Branches & stock to track production.'));return;
+        body.replaceChildren(note(data.editable?'Add a branch before scanning a production screenshot. Each report belongs to one branch.':'No branches have been added yet.'));
+        if(data.editable){
+          const place=el('div');
+          controls.append(button('Add branch',()=>editBranch(place,scope,refreshProduction,null),'primary'));
+          scanner.append(place);
+        }
+        return;
       }
       const branch=data.branches.find(b=>b.id===data.branch);
       const query={...scope,branch:branch.id};
@@ -33,7 +51,10 @@ function renderProduction(target,range){
         history.onchange=()=>refreshProduction(branch.id,Number(history.value));
         controls.append(labeled('Report ending',history));
       }
-      if(data.editable)controls.append(button('New production report',()=>open(null),'primary'));
+      if(data.editable){
+        controls.append(button('New production report',()=>open(null)));
+        scanner.append(productionScan(open));
+      }
       if(!data.history.length){
         body.replaceChildren(note('No production reports ending in this date range.'));
         return;
@@ -65,15 +86,15 @@ function renderProduction(target,range){
       if(finished.length)results.append(panel('Production history',table(finished.map(r=>({
         'Ending tau':r.tau,'Items crafted':r.total,'Per tau':Math.round(r.total/7*10)/10
       })),r=>button('View',()=>refreshProduction(branch.id,r['Ending tau'])))));
-      function open(report){
-        productionEditor(query,branch.name,report,data.history,day=>refreshProduction(branch.id,day));
+      function open(report,file){
+        productionEditor(query,branch.name,report,data.history,day=>refreshProduction(branch.id,day),file);
       }
     }catch(e){if(run===serial)body.replaceChildren(el('p',e.message,'bad'))}
   }
   refreshProduction();
 }
 
-function productionEditor(query,branch,report,history,refresh){
+function productionEditor(query,branch,report,history,refresh,initialFile){
   const dialog=el('dialog',undefined,'stockEditor productionEditor'), title=el('h2','Production · '+branch);
   const {tau,year,within,tools}=scanDate(report?.tau);
   const controls=el('fieldset'), status=el('p','','bad'), summary=el('p'), preview=el('div',undefined,'stockShots');
@@ -91,15 +112,16 @@ function productionEditor(query,branch,report,history,refresh){
   status.role='alert';summary.role='status';
   dialog.append(row(title,button('Close',exit)),controls,status);
   document.body.append(dialog);
-  controls.append(note('Set the ending tau when you took the screenshot. The Overview does not show the date.'),tools);
+  const dateHint=note('Set the ending tau when you took the screenshot. The Overview does not show the date.');
+  controls.append(dateHint,tools);
   function numeric(field,value){
     field.type='number';field.min=0;field.max=1000000000;field.value=value??'';field.required=true;
   }
   numeric(total,report?.total);
   files.type='file';files.accept='image/png,image/jpeg,image/webp';
-  const [paste,hint]=pasteControl(files,guide,true);
+  const [paste,hint]=pasteControl(files,report?.complete?guide:dialog,true);
   guide.append(el('strong','Scan the branch production Overview'),
-    note('Check the branch name. Include Total Items Crafted, Produced Items and Used Resources for the last 7 taus. Scans save a private draft with a review image until you finish. Crop out unrelated information.'),
+    note('Include Total Items Crafted, Produced Items and Used Resources for the last 7 taus. With a date set, scanning saves a private draft. Otherwise enter the date after scanning and save or finish the report.'),
     el('small','Upload or paste one PNG, JPEG or WebP up to 8 MiB and 12 MP. Check that the produced rows add up to the crafted total.'),
     row(labeled('Overview screenshot',files),paste),hint);
   if(!report?.complete)controls.append(guide);
@@ -166,23 +188,30 @@ function productionEditor(query,branch,report,history,refresh){
     if(action==='delete'||complete){dialog.close();await refresh(tau.valueAsNumber)}
     else title.textContent=branch+' · τ '+tau.value+' · Draft saved';
   }
-  async function run(fn){
-    if(busy||!validDate())return;
+  async function run(fn,requireDate=true){
+    if(busy||(requireDate&&!validDate()))return;
     busy=true;status.textContent='';
-    try{await fn()}catch(e){status.textContent=e.message}
+    try{await fn()}catch(e){status.textContent=e.message;status.scrollIntoView({block:'nearest'})}
     finally{busy=controls.disabled=false}
+  }
+  function scanOverview(file){
+    if(!file||!dialog.open||busy)return;
+    return run(async()=>{
+      if(file.size>8*1024*1024)throw Error('Crop the screenshot to 8 MiB or less.');
+      if((revision||read('produced').length||read('used').length)&&!confirm('Replace the rows in this draft with this scan?'))return;
+      const dated=tau.value&&validDate();
+      controls.disabled=true;dateHint.textContent='Reading Overview…';
+      const scan=await api('/api/stockpiles/scan?'+new URLSearchParams({...query,mode:'production'}),{method:'POST',body:file});
+      display(scan);
+      if(dated)await save('save');
+      else title.textContent=branch+' · Unsaved scan';
+    },false).finally(()=>{
+      dateHint.textContent=revision?'Check both columns before finishing.':'Enter the ending tau to save this scan. The Overview does not show the date.';
+    });
   }
   files.onchange=()=>{
     const file=files.files[0];files.value='';
-    if(!file)return;
-    run(async()=>{
-      if(file.size>8*1024*1024)throw Error('Crop the screenshot to 8 MiB or less.');
-      if((revision||read('produced').length||read('used').length)&&!confirm('Replace the rows in this draft with this scan?'))return;
-      controls.disabled=true;status.textContent='Reading Overview…';
-      const scan=await api('/api/stockpiles/scan?'+new URLSearchParams({...query,mode:'production'}),{method:'POST',body:file});
-      display(scan);
-      await save('save');
-    });
+    scanOverview(file);
   };
   reviewed.type='checkbox';
   const verify=el('label','I checked the branch, date, total and both columns.');verify.prepend(reviewed);
@@ -202,6 +231,10 @@ function productionEditor(query,branch,report,history,refresh){
   footer.append(verify,actions);
   controls.append(footer);
   display(report);dirty=false;
-  controls.oninput=e=>{if(e.target!==reviewed&&e.target!==files)change()};
+  controls.oninput=e=>{
+    if([tau,year,within].includes(e.target))status.textContent='';
+    if(e.target!==reviewed&&e.target!==files)change();
+  };
   dialog.showModal();
+  if(initialFile)scanOverview(initialFile);
 }

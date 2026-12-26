@@ -17,12 +17,55 @@ function scanDate(day){
   return {tau,year,within,tools:row(labeled('Avesta year',year),labeled('Tau of year',within),labeled('Absolute tau',tau))};
 }
 
-function inventoryGuide(){
+// Ctrl+V often targets the page body or the tab that opened the report.
+document.addEventListener('paste',event=>{
+  if(event.defaultPrevented||document.querySelector('dialog[open]'))return;
+  const card=document.querySelector('#content .branchScan');
+  if(!card?.getClientRects().length||card.contains(event.target))return;
+  if(event.target===document.body||event.target.closest('#tabs,#entity,.production,.branchPanel'))card.onpaste(event);
+});
+
+function addScanActions(card,open,mode){
+  card.classList.add('branchScan');
+  const input=imageInput(),[paste,hint]=pasteControl(input,card,true);
+  input.multiple=!!mode;input.hidden=true;
+  paste.textContent='Paste screenshot';paste.className='primary';
+  input.onchange=()=>{
+    const files=input.files;
+    if(files.length&&card.getClientRects().length&&!document.querySelector('dialog[open]'))open(files);
+    input.value='';
+  };
+  const actions=row();
+  if(mode)actions.append(labeled('Screenshot type',mode));
+  actions.append(paste,button(mode?'Choose screenshots':'Choose screenshot',()=>input.click()));
+  card.append(actions,input,hint);
+}
+
+function inventoryGuide(inEditor=false){
   const card=el('aside',undefined,'scanGuide');
-  card.append(el('h3','Scan multiple containers'),el('strong','Societies → Business → Branches → Inventory'),
+  card.append(el('h3',inEditor?'Scan multiple containers':'Scan branch inventory'),el('strong','Societies → Business → Branches → Inventory'),
     note('In SEED, select this branch and open All Items. Capture the list from top to bottom. Include each container name, Volume line and every stack badge.'),
-    note('In SSM, choose New count, set the tau and upload or paste the screenshots under All Items. Check for overlaps and missing rows before finishing.'));
+    note(inEditor?'Paste each All Items screenshot here or select multiple files. Check for overlaps and missing rows before finishing.':
+      'Paste with Ctrl+V or ⌘V, then add more screenshots in the same count. For close-ups of a single storage platform, select One container.'));
   return card;
+}
+
+function editBranch(editPlace,scope,refreshBranch,branch){
+  const form=el('form',undefined,'row'),name=el('input'),location=el('input'),error=el('p','','bad');
+  name.value=branch?.name||'';name.maxLength=128;name.required=true;
+  location.value=branch?.location||'';location.maxLength=256;
+  const save=el('button',branch?'Update branch':'Create branch','primary');
+  form.append(labeled('Branch name',name),labeled('Location (optional)',location),save,
+    button('Cancel',()=>editPlace.replaceChildren()));
+  form.onsubmit=async e=>{
+    e.preventDefault();save.disabled=true;
+    try{
+      const result=await post('/api/stockpiles',{...scope,action:branch?'editBranch':'createBranch',name:name.value,
+        location:location.value.trim(),branch:branch?.id,revision:branch?.revision});
+      await refreshBranch(result.branch);
+    }catch(e){error.textContent=e.message;save.disabled=false}
+  };
+  editPlace.replaceChildren(form,error);name.focus();
 }
 
 function renderBranches(root,data,refreshBranch){
@@ -32,26 +75,11 @@ function renderBranches(root,data,refreshBranch){
   const editPlace=el('div'),tabs=el('div',undefined,'row');
   root.replaceChildren(panel);
   panel.append(bar,editPlace,tabs);
-  function edit(branch){
-    const form=el('form',undefined,'row'),name=el('input'),location=el('input'),error=el('p','','bad');
-    name.value=branch?.name||'';name.maxLength=128;name.required=true;
-    location.value=branch?.location||'';location.maxLength=256;
-    const save=el('button',branch?'Update branch':'Create branch','primary');
-    form.append(labeled('Branch name',name),labeled('Location (optional)',location),save,
-      button('Cancel',()=>editPlace.replaceChildren()));
-    form.onsubmit=async e=>{
-      e.preventDefault();save.disabled=true;
-      try{
-        const result=await post(path,{...scope,action:branch?'editBranch':'createBranch',name:name.value,
-          location:location.value.trim(),branch:branch?.id,revision:branch?.revision});
-        await refreshBranch(result.branch);
-      }catch(e){error.textContent=e.message;save.disabled=false}
-    };
-    editPlace.replaceChildren(form,error);name.focus();
-  }
+  const edit=branch=>editBranch(editPlace,scope,refreshBranch,branch);
   if(data.editable)bar.append(button('Add branch',()=>edit(null),'primary'));
+  else panel.append(note('Read only. Ask a Host for permission to manage branches, counts, production and targets to scan screenshots.'));
   if(!active){
-    panel.append(note(data.editable?'Create a branch to start counting stock. Each branch has its own containers, history and targets.':'No branches have been added yet.'));
+    panel.append(note(data.editable?'Add a branch to paste inventory screenshots or enter counts. Each branch has its own containers, history and targets.':'No branches have been added yet.'));
     return;
   }
   for(const b of data.branches){
@@ -84,14 +112,20 @@ function renderBranches(root,data,refreshBranch){
       await refreshBranch(null);
     },'danger'));
   }
-  panel.append(all,actions);
-  if(data.editable)panel.append(inventoryGuide());
+  panel.append(actions);
+  if(data.editable){
+    const guide=inventoryGuide(),mode=el('select');
+    option(mode,'inventory','All Items');option(mode,'container','One container');
+    addScanActions(guide,files=>openCount(null,files,mode.value),mode);
+    panel.append(guide);
+  }
+  panel.append(all);
   if(data.counts.length){
     const pick=el('select');
     for(const c of data.counts)option(pick,c.tau,'τ '+c.tau+(c.complete?' · Finished':' · Draft'));
     panel.append(row(labeled('Count history · all dates',pick),button('View containers',()=>openCount(Number(pick.value)))));
   }
-  async function openCount(day){
+  async function openCount(day,initialFiles,mode){
     let stored=day==null?null:await api(path+'/count?'+new URLSearchParams({...scope,branch:active.id,tau:day}));
     if(!root.isConnected)return;
     const dialog=el('dialog',undefined,'stockEditor'),title=el('h2',active.name+' · '+(stored?'τ '+day:'New count'));
@@ -123,7 +157,7 @@ function renderBranches(root,data,refreshBranch){
     const reference=data.clocks.finance;
     controls.append(tools,note('Enter year and tau (1–24) or the absolute tau from reports.'+(reference!=null?' Latest finance report · τ '+Math.floor(reference/24)+'.':'')),
       note(stored?.complete?'Start a new count to scan more screenshots.':
-        'Add each physical container once. Scans save a draft with review images for inventory editors. Finishing removes the images. Check overlapping sections and shared icons.'),list);
+        'With a date set, scans save a private draft. Otherwise enter the date after scanning and save or finish the count. Finishing removes review images. Check overlapping sections and shared icons.'),list);
     const names=el('datalist');names.id='stockItems';
     const available=new Set(data.items.map(x=>x.resource));
     function addName(name){if(!available.has(name)){available.add(name);option(names,name,name)}}
@@ -210,8 +244,7 @@ function renderBranches(root,data,refreshBranch){
       files.onchange=async()=>{
         const queue=[...files.files];files.value='';
         if(busy||!queue.length)return;
-        if(!stored&&!tau.reportValidity()){status.textContent='Set the count date before scanning.';return}
-        if(!stored&&data.counts.some(c=>c.tau===tau.valueAsNumber)){status.textContent='Open the existing count for this tau from Count history.';return}
+        const dated=canSaveScan();
         busy=controls.disabled=true;status.textContent='';
         const errors=[];
         try{
@@ -237,7 +270,7 @@ function renderBranches(root,data,refreshBranch){
                 if(duplicate)stacks.lastChild.prepend(el('strong','Possible overlap · remove this row or choose the item again.','bad'));
               }
               dirty=true;
-              await saveDraft();
+              if(dated)await saveDraft();
             }catch(e){errors.push('Image '+(i+1)+' · '+e.message)}
           }
         }finally{
@@ -259,6 +292,18 @@ function renderBranches(root,data,refreshBranch){
       recalculate();
     }
     if(stored)stored.containers.forEach(container);else container();
+    function canSaveScan(){
+      if(stored)return true;
+      if(!tau.value||!tau.validity.valid){
+        title.textContent=active.name+' · Enter a date to save this count';
+        return false;
+      }
+      if(data.counts.some(c=>c.tau===tau.valueAsNumber)){
+        title.textContent=active.name+' · Date already counted. Choose a new tau or open Count history.';
+        return false;
+      }
+      return true;
+    }
     async function saveDraft(){
       try{
         const saved=await post(path,{...scope,action:'saveCount',branch:active.id,tau:tau.valueAsNumber,
@@ -272,7 +317,7 @@ function renderBranches(root,data,refreshBranch){
       }catch(e){status.textContent='Draft not saved. '+e.message}
     }
     if(!stored?.complete){
-      const guide=inventoryGuide(),files=el('input'),message=note('');
+      const guide=inventoryGuide(true),files=el('input'),message=note('');
       files.type='file';files.multiple=true;files.accept='image/png,image/jpeg,image/webp';
       const [paste,hint]=pasteControl(files,guide,true);
       guide.append(el('small','PNG, JPEG or WebP · 8 MiB and 12 MP per image. Keep up to 100 review images in a count.'),
@@ -280,10 +325,8 @@ function renderBranches(root,data,refreshBranch){
       controls.insertBefore(guide,list);
       files.onchange=async()=>{
         const queue=[...files.files];files.value='';
-        if(busy||!queue.length||!tau.reportValidity())return;
-        if(!stored&&data.counts.some(c=>c.tau===tau.valueAsNumber)){
-          status.textContent='Open the existing count for this tau from Count history.';return;
-        }
+        if(busy||!queue.length)return;
+        const dated=canSaveScan();
         busy=controls.disabled=true;
         const errors=[];
         try{
@@ -314,13 +357,18 @@ function renderBranches(root,data,refreshBranch){
                 added++;dirty=true;
               }
               if(scan.skipped)errors.push('Skipped '+scan.skipped+' stacks without a visible heading.');
-              if(added)await saveDraft();
+              if(added&&dated)await saveDraft();
             }catch(e){errors.push('Image '+(i+1)+' · '+e.message)}
           }
         }finally{
           busy=controls.disabled=false;recalculate();
           message.textContent=errors.join(' ')||'Review each suggested container below. Remove any repeated rows.';
         }
+      };
+      dialog.onpaste=event=>{
+        if(busy||event.defaultPrevented||guide.contains(event.target))return;
+        const single=mode==='container'&&list.children.length===1;
+        (single?list.firstChild:guide).onpaste(event);
       };
     }
     async function save(action,complete=false){
@@ -349,5 +397,11 @@ function renderBranches(root,data,refreshBranch){
     remove.hidden=!stored;actions.append(remove);
     footer.append(verify,actions);
     dialog.showModal();
+    if(initialFiles){
+      const target=(mode==='container'?list:controls).querySelector('input[type=file]');
+      target.files=initialFiles;
+      target.dispatchEvent(new Event('change',{bubbles:true}));
+      if(mode==='container')target.scrollIntoView({block:'center'});
+    }
   }
 }
