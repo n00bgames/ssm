@@ -47,10 +47,10 @@ function scanDialog(kind,existing,apply,catalog){
   },'primary');
   submit.hidden=true;
   const [paste,pasteHint]=pasteControl(input,dialog);
-  dialog.append(title,note(skills?
-    'Expand categories and include white level badges and progress percentages. Locked skills are skipped.':
-    'Crop to the daily schedule with the hour labels and block edges visible. Include the weekday when possible. Review times and shortened names. Locations, repeats and priorities can be added afterward.'),
-    el('small','Choose multiple screenshots together or paste one at a time. SSM reads them on this server and discards the images. Up to 8 MiB per file.'),
+  dialog.append(title,importGuide(skills?'SEED → Seedling → Skills':'SEED → Seedling → Scheduler',
+    skills?'Expand the categories. Include the skill names, white level badges and percentages in each screenshot. Check the levels before applying. Locked skills are skipped.':
+    'Capture one day at a time. Include the weekday, hour labels and block edges. Check times and shortened names, then add repeats, locations and priorities in the editor.',
+    'Choose up to 20 screenshots or paste one at a time. PNG, JPEG or WebP · 8 MiB and 12 MP per image. SSM discards the images. Apply to draft, then save your changes.'),
     row(labeled('Screenshots',input),paste),pasteHint,status,results);
   const bar=row(submit,button('Cancel',()=>dialog.close()),error);
   bar.classList.add('saveBar');dialog.append(bar);

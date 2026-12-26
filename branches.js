@@ -249,7 +249,10 @@ function renderBranches(root,data,refreshBranch){
       card.append(row(labeled('Container name',name),button('Remove container',()=>{
         if(!stacks.children.length||confirm('Remove this container and its stacks from this count?')){card.remove();dirty=true;recalculate()}
       })),row(labeled('Current load',load),labeled('Maximum capacity',limit)),
-        ...stored?.complete?[]:[row(labeled('Screenshots · one container',files),paste),hint,message,images],stacks,
+        ...stored?.complete?[]:[importGuide('Scan one container',
+          'Open the container in SEED. Crop to its inventory panel with the load, capacity and black quantity badges visible. Upload sections of this container together or paste one at a time.',
+          'Check suggested names and remove repeated stacks before finishing. PNG, JPEG or WebP · 8 MiB and 12 MP per image.'),
+          row(labeled('Screenshots · one container',files),paste),hint,message,images],stacks,
         button('Add stack',()=>{addStack();dirty=true;recalculate()}));
       list.append(card);
       for(const item of record?.items||[])addStack(item,item.choices?.map(name=>({name})));
@@ -272,7 +275,8 @@ function renderBranches(root,data,refreshBranch){
       const guide=inventoryGuide(),files=el('input'),message=note('');
       files.type='file';files.multiple=true;files.accept='image/png,image/jpeg,image/webp';
       const [paste,hint]=pasteControl(files,guide,true);
-      guide.append(row(labeled('All Items screenshots',files),paste),hint,message,comparison);
+      guide.append(el('small','PNG, JPEG or WebP · 8 MiB and 12 MP per image. Keep up to 100 review images in a count.'),
+        row(labeled('All Items screenshots',files),paste),hint,message,comparison);
       controls.insertBefore(guide,list);
       files.onchange=async()=>{
         const queue=[...files.files];files.value='';

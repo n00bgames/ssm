@@ -11,6 +11,111 @@ const groupFields={
 const photoHint='PNG, JPEG or WebP · up to 5 MiB and 16 megapixels';
 const picture=(type,extra={})=>'/api/picture?'+new URLSearchParams({type,...extra});
 const note=text=>el('p',text,'muted');
+function importGuide(title,instructions,detail){
+  const guide=el('aside',undefined,'scanGuide importGuide');
+  guide.append(el('strong',title),note(instructions));
+  if(detail)guide.append(el('small',detail));
+  return guide;
+}
+function reportGuides(kind){
+  const society=kind==='society',label=society?'society':'business';
+  const finance=importGuide(labelFor(kind)+' finance',
+    'Export the finance ZIP for this '+label+' in SEED to import balances, income, spending and transactions.');
+  $('reportGuides').replaceChildren(finance);
+  if(society){
+    $('reportGuides').append(importGuide('Society statistics',
+      'Export the statistics ZIP for the same society to import population, skills, resource activity and stock snapshots.'));
+  }else{
+    finance.append(el('small','For branch counts and production, use the Stockpiles and Production tabs. Statistics ZIPs belong under Societies.'));
+  }
+  $('zipLabel').textContent=society?'Finance or statistics ZIPs':'Finance ZIPs';
+}
+
+function importDestination(names,kind,preferred){
+  const input=$('entityName'),list=$('importNames'),toggle=$('showNames');
+  const plural=kind==='business'?'businesses':'societies';
+  const options=[...new Set(names)].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  let active=-1;
+  $('destinationLabel').textContent=labelFor(kind)+' name';
+  input.placeholder=host?'Search or enter a new name':'Search your '+plural;
+  toggle.setAttribute('aria-label','Show existing '+plural);
+  function expanded(open){
+    list.hidden=!open;
+    for(const node of [input,toggle])node.setAttribute('aria-expanded',open);
+    input.removeAttribute('aria-activedescendant');
+    active=-1;
+  }
+  function select(name){
+    input.value=name;
+    input.focus({preventScroll:true});
+    expanded(false);
+  }
+  function showMatches(filter=''){
+    const query=filter.trim().toLowerCase();
+    list.replaceChildren();
+    for(const name of options){
+      if(!name.toLowerCase().includes(query))continue;
+      const option=el('div',name);
+      option.role='option';option.id='destination-'+list.childElementCount;
+      option.setAttribute('aria-selected','false');
+      option.onclick=()=>select(name);
+      list.append(option);
+    }
+    if(!list.childElementCount){
+      const empty=el('div',host?'No matches. Enter the full name to create a new '+kind+'.':'No matching '+plural+'.','muted');
+      empty.role='option';empty.setAttribute('aria-disabled','true');list.append(empty);
+    }
+    expanded(true);
+  }
+  expanded(false);
+  input.value=options.includes(preferred)?preferred:!host&&options.length===1?options[0]:'';
+  input.onfocus=()=>{showMatches();input.select()};
+  input.onclick=()=>{if(list.hidden)showMatches()};
+  input.oninput=()=>showMatches(input.value);
+  input.onblur=()=>expanded(false);
+  list.onmousedown=toggle.onmousedown=e=>e.preventDefault();
+  toggle.onclick=()=>{
+    if(!list.hidden){expanded(false);return}
+    input.focus();showMatches();
+  };
+  input.onkeydown=e=>{
+    if(e.key==='Escape'){expanded(false);return}
+    if(e.key==='Enter'&&active>=0){e.preventDefault();select(list.children[active].textContent);return}
+    if(!['ArrowUp','ArrowDown'].includes(e.key))return;
+    e.preventDefault();
+    if(list.hidden)showMatches();
+    if(list.firstChild.hasAttribute('aria-disabled'))return;
+    if(active>=0)list.children[active].setAttribute('aria-selected','false');
+    const n=list.children.length;
+    active=e.key==='ArrowDown'?(active+1)%n:active<=0?n-1:active-1;
+    const item=list.children[active];
+    item.setAttribute('aria-selected','true');
+    input.setAttribute('aria-activedescendant',item.id);
+    item.scrollIntoView({block:'nearest'});
+  };
+  $('import').onclick=async()=>{
+    const files=[...$('files').files],notice=$('notice'),name=input.value.trim();
+    if(!name||(!host&&!options.includes(name))){
+      notice.textContent=host?'Enter a '+kind+' name.':'Choose an authorized '+kind+' from the list.';
+      input.focus();return;
+    }
+    if(!files.length){notice.textContent='Choose at least one ZIP.';return}
+    const results=[],route=routeId;
+    $('import').disabled=true;
+    try{
+      for(const file of files){
+        try{
+          const q=new URLSearchParams({entity:name,kind,filename:file.name});
+          const result=await api('/api/import?'+q,{method:'POST',body:file});
+          results.push(file.name+': '+result.status+(result.warnings?.length?' — '+result.warnings.join('; '):''));
+        }catch(error){results.push(file.name+': '+error.message)}
+        if(route===routeId)notice.textContent=results.join('\n');
+      }
+      if(route===routeId)await refresh(name,kind);
+    }catch(error){problem(error)}
+    finally{$('import').disabled=false}
+  };
+}
 const row=(...children)=>{
   const box=el('div',undefined,'row');
   box.append(...children);
@@ -193,6 +298,13 @@ function uploader(type,existing,extra={},manualName){
     await refresh();
   }));
   box.classList.add('uploader');
+  const avatar=type==='avatar';
+  const guide=importGuide(avatar?'Choose a user image':'Add a '+type+' logo',
+    avatar?'Upload or paste an image here, or choose Submit as user image on a Seedling portrait.':
+      'Upload or paste a cropped logo. Check the preview before submitting it for Host review.',
+    photoHint+'. '+(avatar?'A Host reviews new images.':'Approved logos can appear on public featured cards.'));
+  guide.classList.add('compactGuide');
+  box.prepend(guide);
   return box;
 }
 function dashboard(){
@@ -316,9 +428,7 @@ function account(){
     $('user').replaceChildren(el('h2','Example player'),box,cultivatorPanel());
     return;
   }
-  box.append(row(photo(name,profiles.avatar&&picture('avatar')),text),
-    note('Upload, paste, or choose “Submit as user image” on a Seedling portrait. The Host reviews each new image. '+photoHint+'.'),
-    uploader('avatar',profiles.avatar));
+  box.append(row(photo(name,profiles.avatar&&picture('avatar')),text),uploader('avatar',profiles.avatar));
   const discord=el('section',undefined,'panel');
   $('user').replaceChildren(el('h2','User'),box,cultivatorPanel(),discord,link('Change password in Settings →','settings'));
   function pairing(data){
@@ -448,30 +558,31 @@ function directory(kind){
     add.append(el('summary',society?'Upload a new society logo':'Add a business'));
     if(society){
       const name=el('input');name.maxLength=256;
-      add.append(note(photoHint),labeled('Exact society name',name),uploader('society',false,{},name));
+      add.append(labeled('Exact society name',name),uploader('society',false,{},name));
     }else add.append(note('Ownership allows society assignment and Seedling links. Grant report access separately in Settings.'),businessOwner());
     top.append(add);
   }
-  $('importNames').replaceChildren();
   for(const item of items){
-    option($('importNames'),item.name,item.name);
     const box=el('section',undefined,'panel'), heading=el('div',undefined,'entry');
     const entry=profiles.directory.find(e=>e.kind===kind&&e.entity===item.name);
     const logo=society?item.logo:entry?.logo;
     heading.append(photo(item.name,logo&&picture(kind,{entity:item.name})),profileLink(item.name,kind));
     if(item.mine)heading.append(el('small','Yours','good'));
     const index=state.entities.findIndex(e=>e.entity===item.name);
-    if(index>=0)heading.append(button('Reports',()=>{
+    function chooseEntity(){
       $('entity').value=index;
-      $('entityName').value=item.name;
+      const canPost=host||session.postTargets.some(t=>t.kind===kind&&t.entity===item.name);
+      $('entityName').value=canPost?item.name:'';
+    }
+    if(index>=0)heading.append(button('Reports',()=>{
+      chooseEntity();
       $('rangePanel').scrollIntoView();
       return load();
     }));
     box.append(heading);
     if(!society){
       const reportTab=async tab=>{
-        $('entity').value=index;
-        $('entityName').value=item.name;
+        chooseEntity();
         state.tab=tab;
         await load();
         $('rangePanel').scrollIntoView();
@@ -479,10 +590,9 @@ function directory(kind){
       if(index>=0)box.append(button('Branches & stock',()=>reportTab('Stockpiles')));
       if(index>=0&&!demoMode)box.append(button('Production',()=>reportTab('Production')));
       businessCard(item,box);
-      if(item.editLogo&&entry)box.append(uploader('business',logo,{entity:item.name}),
-        el('small',photoHint+'. The Host reviews new logos before they appear.'));
+      if(item.editLogo&&entry)box.append(uploader('business',logo,{entity:item.name}));
     }
-    else if(item.edit)box.append(uploader('society',item.logo,{entity:item.name}),el('small',photoHint));
+    else if(item.edit)box.append(uploader('society',item.logo,{entity:item.name}));
     if(host)box.append(deleteButton(item.name,kind));
     grid.append(box);
   }
@@ -506,15 +616,11 @@ function reportPage(kind,prefer,tab){
   }
   directory(kind);
   $('entity').replaceChildren();
-  $('postTarget').replaceChildren();
-  for(const [index,target] of session.postTargets.entries()){
-    if(target.kind===kind)option($('postTarget'),index,target.entity);
-  }
-  show('importPanel',host||$('postTarget').options.length>0);
-  show('nameField',host);show('kindField',false);show('postField',!host);
-  $('kind').value=kind;
-  $('entityName').placeholder=labelFor(kind)+' name';
-  $('entityName').value=prefer||'';
+  const names=host?profiles[current].map(item=>item.name):
+    session.postTargets.filter(t=>t.kind===kind).map(t=>t.entity);
+  show('importPanel',host||names.length>0);
+  reportGuides(kind);
+  importDestination(names,kind,prefer);
   state.entities.forEach((e,i)=>{
     option($('entity'),i,e.entity);
     if(e.entity===prefer)$('entity').value=i;
@@ -643,8 +749,11 @@ function roster(query){
     }catch(e){problem(e)}finally{input.value=''}
   };
   const add=button('+ New Seedling',()=>editSeedling(),'primary');
-  page.replaceChildren(el('h2','Seedlings'),row(add,button('Import SSM profile (.json)',()=>input.click())),
-    note('Your profiles are private. The Host reviews submitted portraits. JSON exports include Cultivator and business names and omit portraits.'));
+  const transfer=importGuide('Import a Seedling profile',
+    'Use Export JSON on a Seedling in SSM. Choosing that file here immediately creates a new private profile. Add the portrait separately.',
+    'SSM profile JSON up to 128 KiB. The file includes Cultivator and business names.');
+  transfer.append(button('Import SSM profile (.json)',()=>input.click()));
+  page.replaceChildren(el('h2','Seedlings'),row(add),transfer);
   if(demoMode)page.replaceChildren(el('h2','Example Seedlings'),note('Expand Schedules to explore each Seedling’s week.'));
   const owned=profiles.businesses.filter(b=>b.mine);
   const businessList=el('div');
@@ -1005,8 +1114,9 @@ function editSeedling(s,business,scheduleOnly=false,selectedEvent){
   };
   const remove=button('Clear portrait',()=>{file.value='';clear=true;file.onchange()});
   const [paste,pasteStatus]=pasteControl(file,form);
-  form.append(title,row(preview,labeled('Portrait',file),paste,remove,pasteStatus),
-    el('small',photoHint+'. The Host must approve new portraits.'));
+  form.append(title,importGuide('Seedling portrait',
+    'Crop a screenshot to your Seedling, then upload or paste it. Save Seedling sends the portrait for Host approval.',photoHint+'.'),
+    row(preview,labeled('Portrait',file),paste,remove,pasteStatus));
   const basic=el('div',undefined,'options');
   const societies=el('datalist'), employers=el('datalist');
   societies.id='seedlingSocieties';
@@ -1145,8 +1255,9 @@ async function pressPreview(id,page){
   const edit=node=>{node.contentEditable='plaintext-only';return node};
   paper.append(edit(strap),edit(title));
   if(!data.stories.length){page.append(note('No stories to preview. Select a draft on the editorial desk.'));return}
-  page.append(note((data.selected?'Your selections':'Sample proof from recommendations · No selections yet')+
-    ' · Edit the masthead or copy directly. Photos and changes stay in this preview until you leave. Print or save a PDF before switching tabs.'),
+  page.append(importGuide(data.selected?'Add artwork to your selected stories':'Add artwork to a sample proof',
+    'Choose a PNG, JPEG or WebP for each story. Edit the photo credit and text here, then use Print / Save PDF before switching tabs.',
+    'Changes stay in this preview only. Upload the saved PDF under Issues to prepare it for publication.'),
     button('Print / Save PDF',()=>window.print()),paper);
   for(const s of data.stories){
     const story=el('div',undefined,'printStory'),art=el('input'),image=el('img'),caption=el('div','Illustration · Add credit','paperCaption');
@@ -1246,7 +1357,10 @@ async function newsroomPage(id,archive,before=''){
   const data=await api(path+'?archive='+Number(archive)+(before?'&before='+before:''));
   if(id!==routeId)return;
   const page=$('newsroom');
-  page.append(note('Private sources · Host only. Check scanned text against the original pages before quoting.'));
+  if(!archive)page.append(importGuide('Import sources through the Discord relay',
+    'On a connected server, forward the whole message to the configured intake channel. Keep pages together and include photo credits separately.',
+    'Only the Host sees this inbox. Check scanned text against the original pages before quoting.'));
+  else page.append(note('Private sources · Host only. Check scanned text against the original pages before quoting.'));
   if(data.ideas.length){
     const leads=el('div',undefined,'wireLeads');
     page.append(el('h3','From the SSM datafeed'),note('Drafts for review · Anonymous freight totals and selected local metrics. Refreshed from your reports.'),leads);

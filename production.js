@@ -100,6 +100,7 @@ function productionEditor(query,branch,report,history,refresh){
   const [paste,hint]=pasteControl(files,guide,true);
   guide.append(el('strong','Scan the branch production Overview'),
     note('Check the branch name. Include Total Items Crafted, Produced Items and Used Resources for the last 7 taus. Scans save a private draft with a review image until you finish. Crop out unrelated information.'),
+    el('small','Upload or paste one PNG, JPEG or WebP up to 8 MiB and 12 MP. Check that the produced rows add up to the crafted total.'),
     row(labeled('Overview screenshot',files),paste),hint);
   if(!report?.complete)controls.append(guide);
   controls.append(preview,labeled('Total Items Crafted',total),summary,columns);

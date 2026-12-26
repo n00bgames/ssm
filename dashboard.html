@@ -243,8 +243,25 @@ a{color:var(--sun);text-underline-offset:3px}
 <section id="directory" hidden>
 <div id="directoryTop"></div>
 <section class="panel hidden" id="importPanel"><h2>Import game exports</h2>
-<label class="hidden" id="postField">Upload to<select id="postTarget"></select></label>
-<div class="row"><label class="grow" id="nameField">Entity name<input id="entityName" maxlength="256" list="importNames" placeholder="Society or business name"><datalist id="importNames"></datalist></label><label id="kindField">Entity type<select id="kind"><option value="society">Society</option><option value="business">Business</option></select></label><label class="grow">Finance or statistics ZIPs<input id="files" type="file" accept=".zip" multiple></label><button class="primary" id="import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>Import reports</button></div>
+<div id="reportGuides"></div>
+<aside class="scanGuide downloadGuide">
+  <strong>Find your ZIPs on Windows</strong>
+  <p>Press <kbd>Win</kbd> + <kbd>R</kbd>, enter <code>%USERPROFILE%\Downloads</code> and press <kbd>Enter</kbd> to open your local Downloads folder.</p>
+  <p class="downloadWarning">Skip OneDrive’s Downloads folder. You won’t find the SEED exports there.</p>
+  <small>Keep each ZIP intact and keep the original filename. SSM reads the ending tau from the suffix, for example <code>-day1234.zip</code>. Limit 20 MiB per ZIP.</small>
+</aside>
+<div class="row">
+  <div class="grow" id="nameField">
+    <label id="destinationLabel" for="entityName">Upload to</label>
+    <div class="destinationInput">
+      <input id="entityName" maxlength="256" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="importNames">
+      <button type="button" id="showNames" aria-label="Show existing names" aria-controls="importNames" aria-expanded="false" tabindex="-1">⌄</button>
+    </div>
+    <div id="importNames" role="listbox" aria-labelledby="destinationLabel" hidden></div>
+  </div>
+  <label class="grow"><span id="zipLabel">Report ZIPs</span><input id="files" type="file" accept=".zip" multiple></label>
+  <button class="primary" id="import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>Import reports</button>
+</div>
 <p id="notice" class="message muted" role="status">Choose the same entity name and type for overlapping reports.</p></section>
 <div id="reports" class="hidden">
 <section class="panel" id="rangePanel"><div class="row range"><label class="grow">Entity<select id="entity"></select></label><label>From sim day (tau)<input id="start" type="number" min="0" placeholder="All history"></label><label>Through sim day (tau)<input id="end" type="number" min="0" placeholder="All history"></label><button id="apply">Apply range</button><button id="reset">All history</button></div></section>
@@ -585,7 +602,6 @@ function raw(target){
 async function load(){const request=++state.request;show('analysis',false);if(!state.entities.length){$('empty').textContent=session.user.role==='host'?'Import a report to begin exploring your history.':'No reports available to view. Contact the host for access.';$('empty').classList.remove('hidden');$('analysis').classList.add('hidden');return}if($('start').value&&$('end').value&&Number($('start').value)>Number($('end').value)){ $('problem').textContent='From day must not exceed through day.';return}try{$('problem').textContent='';const query=params().toString();const result=await api('/api/analytics?'+query);if(request!==state.request)return;if(state.appliedRange!==query)state.rawCategories=new Set();state.data=result;state.appliedRange=query;state.offset=0;$('empty').classList.add('hidden');$('analysis').classList.remove('hidden');render()}catch(e){if(request!==state.request)return;$('analysis').classList.add('hidden');problem(e)}}
 for(let t of tabs){let b=el('button',t);b.onclick=()=>{state.tab=t;render()};$('tabs').append(b)}
 $('entity').onchange=()=>{state.rawQuery='';load()};$('apply').onclick=load;$('reset').onclick=()=>{$('start').value='';$('end').value='';load()};
-$('import').onclick=async()=>{let fs=[...$('files').files];const {entity:name,kind}=session.user.role==='host'?{entity:$('entityName').value.trim(),kind:$('kind').value}:session.postTargets[Number($('postTarget').value)];if(!name||!fs.length){$('notice').textContent='Enter the entity name and select one or more files.';return}$('import').disabled=true;let results=[];for(let f of fs){try{let r=await api('/api/import?'+new URLSearchParams({entity:name,kind,filename:f.name}),{method:'POST',body:f});results.push(f.name+': '+r.status+(r.warnings?.length?' — '+r.warnings.join('; '):''))}catch(e){results.push(f.name+': '+e.message)}$('notice').textContent=results.join('\n')}$('import').disabled=false;refresh(name,kind).catch(problem)};
 const localHost=['127.0.0.1','localhost','[::1]'].includes(location.hostname);
 
 api('/api/version').then(v=>$('version').textContent='v'+v.current+' · '+(localHost?'Local server':'Shared server')).catch(()=>{});

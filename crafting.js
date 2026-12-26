@@ -387,8 +387,13 @@ const craftingPage=(()=>{
     if(id!==routeId)return;
     if(!c){
       root.replaceChildren(el('h2','Crafting'),note('This server has no game data installed yet.'));
-      if(host)root.append(note('From the checkout, place the extracted data from TacoSeed in game_data and run the command below. Return to this page after installation.'),
-        el('code','python ssm_crafting.py game_data --docker'));
+      if(host){
+        const guide=importGuide('Install the crafting catalog',
+          'Extract the TacoSeed snapshot into game_data in the SSM checkout. For Docker, run this command on the host and reload Crafting.',
+          'The installed catalog is available to all signed-in users.');
+        guide.append(el('code','python ssm_crafting.py game_data --docker'));
+        root.append(guide);
+      }
       return;
     }
     const all=tab==='skills'?c.tree.ordered.map(({key})=>[key,c.skills.get(key)]):
