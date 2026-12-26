@@ -190,7 +190,28 @@ async function mapPage(route,params){
       tile().x+=delta[0];tile().y+=delta[1];edit();
     }else{cx+=delta[0]*24/z;cy+=delta[1]*24/z;draw()}
   };
-  async function persist(action,blob){
+  // Render the selected layer without pins, other overlays or editor fades.
+  async function mapReference(){
+    const tiles=layer().tiles;
+    const x=Math.min(...tiles.map(t=>t.x)),y=Math.min(...tiles.map(t=>t.y));
+    const w=Math.max(...tiles.map(t=>t.x+t.w*t.scale))-x;
+    const h=Math.max(...tiles.map(t=>t.y+t.h*t.scale))-y;
+    const density=Math.min(3200/Math.max(w,h),Math.sqrt(8000000/(w*h)),
+                           Math.max(...tiles.map(t=>1/t.scale)));
+    const raster=el('canvas');
+    raster.width=Math.ceil(w*density);raster.height=Math.ceil(h*density);
+    const context=raster.getContext('2d');
+    for(const t of tiles){
+      let img=images.get(t.id);
+      if(!img){
+        img=new Image();img.src=endpoint+'/tile?id='+id+'&tile='+t.id;
+      }
+      await img.decode();
+      context.drawImage(img,(t.x-x)*density,(t.y-y)*density,t.w*t.scale*density,t.h*t.scale*density);
+    }
+    return {raster,density,x,y};
+  }
+  async function persist(action,blob,placement){
     if(busy||route!==routeId)throw Error('Reopen the map to continue.');
     busy=true;panel.inert=true;
     try{
@@ -199,13 +220,16 @@ async function mapPage(route,params){
         revision=saved.revision;changed=saved.changed;dirty=false;report();
       }
       const hadTiles=data.layers.some(l=>l.tiles.length);
-      const result=blob?await api(endpoint+'/tile?'+new URLSearchParams({id,revision,layer:layerIndex,x:cx,y:cy}),
+      const coords=placement?{extend:1,...placement}:{x:cx,y:cy};
+      const result=blob?await api(endpoint+'/tile?'+new URLSearchParams({id,revision,layer:layerIndex,...coords}),
         {method:'POST',body:blob}):await post(endpoint,{action,id,revision,data});
       if(route!==routeId)return;
       if(action==='delete'){dirty=false;location.hash='maps';return}
       ({data,revision,published,changed}=result);
       dirty=false;title.textContent=data.name;report();
-      if(blob){
+      if(placement){
+        tileIndex=0;mode.value='pan';ghost=false;fit();
+      }else if(blob){
         tileIndex=layer().tiles.length-1;mode.value=hadTiles?'move':'pan';ghost=hadTiles;
         if(!hadTiles)fit();
       }else{mode.value='pan';ghost=false}
@@ -267,8 +291,13 @@ async function mapPage(route,params){
       data.layers.splice(layerIndex,1);layerIndex=tileIndex=0;mode.value='pan';edit();controls();
     });
     remove.disabled=data.layers.length===1;
-    tools.append(row(el('strong',l.name),rename,remove),row(labeled('Screenshot',input),paste,
-      button('Auto-stitch & clean',()=>mapImport(l.name,blob=>persist('upload',blob)),'primary')),hint);
+    const imports=row(labeled('Screenshot',input),paste,
+      button('Auto-stitch & clean',()=>mapImport(l.name,blob=>persist('upload',blob)),tile()?'':'primary'));
+    if(tile())imports.append(button('Extend layer',()=>{
+      mapImport(l.name,(blob,placement)=>persist('upload',blob,placement),mapReference);
+    },'primary'));
+    tools.append(row(el('strong',l.name),rename,remove),imports,hint);
+    if(tile())tools.append(note('Extend layer matches new shots to this layer, fills gaps and expands the edges. Existing tiles and pins stay in place.'));
     if(tile()){
       const list=el('select'),scale=el('input'),blend=el('input');
       l.tiles.forEach((t,i)=>option(list,i,'Tile '+(i+1)+' · '+t.w+' × '+t.h));

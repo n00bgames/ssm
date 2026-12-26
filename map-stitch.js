@@ -20,7 +20,7 @@ function maskPixels(frame){
 }
 
 // Sample texture on the ground plane. Masked areas never vote for alignment.
-function features(frame,tilt,res=1050){
+function features(frame,tilt,res=1050,limit=480){
   const {w,h,data,mask}=frame,{k,top,bottom,half}=projection(w,h,tilt);
   const step=Math.max(1,w/res,h/res),W=Math.ceil(2*half/step),H=Math.ceil((bottom-top)/step);
   const gray=new Int16Array(W*H).fill(-1);
@@ -65,7 +65,7 @@ function features(frame,tilt,res=1050){
     for(let t=0;t<64;t++)patch[t]=(patch[t]-sum/64)/norm;
     for(let y=j-7;y<=j+7;y++)used.fill(1,y*W+i-7,y*W+i+8);
     points.push({x:i*step-half,y:top+j*step,patch});
-    if(points.length===480)break;
+    if(points.length===limit)break;
   }
   return points;
 }
@@ -282,16 +282,157 @@ function compose(frames,group,tilt){
       }
     }
   }
-  return {data,w,h};
+  return {data,w,h,left,top,scale};
 }
 
-if(typeof module!=='undefined')module.exports={align,groups,compose,detectUI,maskPixels};
+
+// Register a rectified group against a saved layer. Both may have been
+// resized independently. Only a uniform scale and translation are allowed.
+function register(base,patch,frames,group,tilt){
+  const describe=frame=>{
+    const size=Math.max(frame.w,frame.h);
+    const raster={...frame,mask:maskPixels({...frame,boxes:[]})};
+    return [680,880,1140,1480,1920].filter((n,i,a)=>!i||size>a[i-1])
+      .map(n=>features(raster,0,n,frame===base?950:480));
+  };
+  const A=describe(base),B=describe(patch);
+  for(const t of group.tiles)for(const n of [820,1050,1260]){
+    B.push(features(frames[t.index],tilt,n).map(p=>({patch:p.patch,
+      x:(p.x+t.x-patch.left)*patch.scale-patch.w/2,y:(p.y+t.y-patch.top)*patch.scale-patch.h/2})));
+  }
+  const votes=[];
+  for(const a of A)for(const b of B){
+    for(const p of matches(a,b)){
+      if(p.score>.77)votes.push({x:p.u-p.x,y:p.v-p.y,u:p.u,v:p.v,score:p.score});
+    }
+  }
+  return fitPlacement(votes,base,patch);
+}
+
+function fitPlacement(votes,base,patch){
+  votes.sort((a,b)=>b.score-a.score);
+  const extent=Math.max(base.w,base.h);
+  const tolerance=Math.max(2.5,extent*.0036);
+  const stride=4*tolerance;
+  const occupied=new Set();
+  const pairs=[];
+  for(const p of votes){
+    const key=[Math.round(p.u/tolerance),Math.round(p.v/tolerance),Math.round(p.x/tolerance),Math.round(p.y/tolerance)].join('/');
+    if(!occupied.has(key)){occupied.add(key);pairs.push(p)}
+    if(pairs.length>=1900)break;
+  }
+  const error=(p,t)=>Math.hypot(p.u-t.x-t.s*p.x,p.v-t.y-t.s*p.y);
+  const predict=(p,q)=>{
+    const dx=p.x-q.x,dy=p.y-q.y;
+    const s=((p.u-q.u)*dx+(p.v-q.v)*dy)/(dx*dx+dy*dy);
+    return {s,x:p.u-s*p.x,y:p.v-s*p.y};
+  };
+  const hypotheses=[];
+  for(let i=0;i<Math.min(pairs.length,360);i++){
+    // Reserve the wider search for sparse overlaps on larger saved maps.
+    if(i===170&&hypotheses.some(t=>t.n>50))break;
+    for(let j=0;j<i;j++){
+      const a=pairs[i],b=pairs[j];
+      if(Math.hypot(a.u-b.u,a.v-b.v)<stride*2.5)continue;
+      const t=predict(a,b);
+      if(!(t.s>=.08&&t.s<=6)||error(b,t)>tolerance)continue;
+      let n=0;
+      for(const p of pairs)if(error(p,t)<tolerance)n++;
+      if(n<10)continue;
+      // Reject votes confined to one small structure before comparing alternatives.
+      const evidence=pairs.filter(p=>error(p,t)<tolerance);
+      const edge=Math.floor(evidence.length*.10);
+      const reach=k=>{
+        const coords=evidence.map(p=>p[k]).sort((a,b)=>a-b);
+        return coords[n-edge-1]-coords[edge];
+      };
+      if(Math.hypot(reach('u'),reach('v'))>=Math.min(extent,Math.max(patch.w,patch.h)*t.s)*.16)
+        hypotheses.push({...t,n});
+    }
+  }
+  hypotheses.sort((a,b)=>b.n-a.n);
+  const best=hypotheses[0];
+  if(!best)return null;
+  const size=Math.max(patch.w,patch.h);
+  const inconsistent=hypotheses.some(t=>t.n>best.n*.76&&
+    (Math.hypot(t.x-best.x,t.y-best.y)>4*tolerance||Math.abs(t.s-best.s)*size>9*tolerance));
+  if(inconsistent)return null;
+  let t=best,inliers;
+  for(let i=0;i<3;i++){
+    inliers=pairs.filter(p=>error(p,t)<tolerance);
+    const mean=k=>inliers.reduce((sum,p)=>sum+p[k],0)/inliers.length;
+    const center={x:mean('x'),y:mean('y'),u:mean('u'),v:mean('v')};
+    let dot=0,norm=0;
+    for(const p of inliers){
+      const dx=p.x-center.x,dy=p.y-center.y;
+      dot+=dx*(p.u-center.u)+dy*(p.v-center.v);norm+=dx*dx+dy*dy;
+    }
+    const s=dot/norm;
+    if(!(s>=.08&&s<=6))return null;
+    t={s,x:center.u-s*center.x,y:center.v-s*center.y};
+  }
+  const span=k=>Math.max(...inliers.map(p=>p[k]))-Math.min(...inliers.map(p=>p[k]));
+  const zones=new Set(inliers.map(p=>[Math.floor(p.u/stride),Math.floor(p.v/stride)].join('/'))).size;
+  const residual=median(inliers.map(p=>error(p,t)));
+  const required=Math.min(extent,size*t.s);
+  // A single repeated prefab can generate dozens of strong matches.
+  // Ignore isolated outliers when measuring how far the evidence reaches.
+  function spread(key){
+    const values=inliers.map(p=>p[key]).sort((a,b)=>a-b);
+    const edge=Math.floor(values.length*.10);
+    return values[values.length-1-edge]-values[edge];
+  }
+  if(Math.hypot(spread('u'),spread('v'))<required*.16)return null;
+  if(inliers.length<10||zones<6||Math.hypot(span('u'),span('v'))<required*.20||
+     Math.min(span('u'),span('v'))<required*.035||residual>tolerance*.65)return null;
+  return {...t,n:inliers.length,zones,residual};
+}
+
+// Store only new coverage. A strict alpha test protects even partly
+// transparent edges. Keep the old layer and its coordinate system intact.
+function fillGaps(base,patch,match){
+  if(!match)return {reason:'No reliable match. Include more shared terrain or a bridging shot, and check the perspective.'};
+  const {s,x,y}=match;
+  const left=base.w/2+x-patch.w*s/2,top=base.h/2+y-patch.h*s/2;
+  let count=0,minX=patch.w,minY=patch.h,maxX=-1,maxY=-1;
+  const runs=new Int32Array(patch.w+1);
+  let largest=0;
+  for(let j=0;j<patch.h;j++){
+    const v=Math.round(top+j*s);
+    let diagonal=0;
+    for(let i=0;i<patch.w;i++){
+      const u=Math.round(left+i*s),p=(j*patch.w+i)*4;
+      const above=runs[i+1];
+      if(!patch.data[p+3]||(v>=0&&u>=0&&v<base.h&&u<base.w&&base.data[(v*base.w+u)*4+3])){
+        patch.data.fill(0,p,p+4);runs[i+1]=0;
+      }else{
+        runs[i+1]=1+Math.min(above,runs[i],diagonal);
+        largest=Math.max(largest,runs[i+1]);
+        count++;
+        minX=Math.min(minX,i);minY=Math.min(minY,j);
+        maxX=Math.max(maxX,i);maxY=Math.max(maxY,j);
+      }
+      diagonal=above;
+    }
+  }
+  // Tiny fringes caused by interpolation are not a new survey.
+  if(largest<5||count<64)return {reason:'No new coverage. This part of the map is already filled.'};
+  const w=maxX-minX+1,h=maxY-minY+1;
+  const data=new Uint8ClampedArray(w*h*4);
+  for(let j=0;j<h;j++){
+    const start=((j+minY)*patch.w+minX)*4;
+    data.set(patch.data.subarray(start,start+4*w),4*w*j);
+  }
+  return {w,h,data,placement:{x:left+minX*s,y:top+minY*s,s,count,zones:match.zones,residual:match.residual}};
+}
+
+if(typeof module!=='undefined')module.exports={align,groups,compose,detectUI,maskPixels,register,fillGaps};
 else{
-  let frames=[],components=[],tilt;
+  let frames=[],components=[],tilt,base;
   self.onmessage=({data})=>{
     try{
       if(data.action==='load'){
-        frames=data.frames;
+        frames=data.frames;base=data.base;
         self.postMessage({boxes:frames.map(detectUI)});
       }else if(data.action==='align'){
         tilt=data.tilt;
@@ -299,8 +440,9 @@ else{
         components=align(frames,tilt);
         self.postMessage({components});
       }else if(data.action==='render'){
-        const output=compose(frames,components[data.index],tilt);
-        self.postMessage(output,[output.data.buffer]);
+        const group=components[data.index],patch=compose(frames,group,tilt);
+        const output=base?fillGaps(base,patch,register(base,patch,frames,group,tilt)):patch;
+        self.postMessage(output,output.data?[output.data.buffer]:[]);
       }
     }catch(e){self.postMessage({error:'Unable to combine those shots. Try a smaller batch.'})}
   };
