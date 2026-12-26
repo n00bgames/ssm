@@ -267,7 +267,8 @@ async function mapPage(route,params){
       data.layers.splice(layerIndex,1);layerIndex=tileIndex=0;mode.value='pan';edit();controls();
     });
     remove.disabled=data.layers.length===1;
-    tools.append(row(el('strong',l.name),rename,remove),row(labeled('Screenshot',input),paste),hint);
+    tools.append(row(el('strong',l.name),rename,remove),row(labeled('Screenshot',input),paste,
+      button('Auto-stitch & clean',()=>mapImport(l.name,blob=>persist('upload',blob)),'primary')),hint);
     if(tile()){
       const list=el('select'),scale=el('input'),blend=el('input');
       l.tiles.forEach((t,i)=>option(list,i,'Tile '+(i+1)+' · '+t.w+' × '+t.h));
@@ -316,7 +317,7 @@ async function mapPage(route,params){
   grid.append(stage,side);status.role='status';
   panel.append(row(link('← Maps','maps','more'),title,status),grid,tools,legend);
   if(host)panel.append(importGuide('Stitch screenshots',
-    'Start at the town center. Keep zoom and camera angle fixed and overlap shots by about a third. Paste here or choose a file. Crop out the interface and check for names before adding to the draft.',
+    'Keep zoom and camera angle fixed and overlap shots by about half. Use Auto-stitch & clean for a batch, or paste one shot here for manual cropping. Check for names and chat before adding to the draft.',
     'Pan to the next area before adding another shot. Align roads and lot corners using Move tile, fade and scale. Save draft before leaving. Publish only after reviewing every layer, even hidden ones.'));
   page.append(panel);report();controls();resize();
   const observer=new ResizeObserver(()=>{

@@ -25,6 +25,8 @@
 !ssm_properties.py
 !test_properties.py
 !maps.js
+!map-stitch.js
+!map-import.js
 !ssm_maps.py
 !test_maps.py
 !test_stockpiles.py
