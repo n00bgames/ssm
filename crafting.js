@@ -163,7 +163,7 @@ function skillAnchor(key,skill,level,showLevel=true){
 }
 
 const craftingPage=(()=>{
-  const tabs={items:'Items',machines:'Machines',skills:'Skill progression'};
+  const tabs={items:'Items',machines:'Machines',progressions:'Progressions',skills:'Skill progression'};
   const filters=new Map();
   function href(tab,key){
     const params=new URLSearchParams(key?{tab,key}:{tab});
@@ -303,6 +303,11 @@ const craftingPage=(()=>{
     header.append(el('small',[record.category,record.subtype].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' / ')),
       el('small','#'+record.id));
     content.append(header,illustrate(el('h2',record.name),record,72));
+    if(tab==='progressions'){
+      progressions.render(content,c,key,{comparison,itemLink,skillLink,path,group,line,where});
+      return content;
+    }
+    if(!isSkill)content.append(link('Plan full progression →',href('progressions',key),'more'));
     if(record.description)content.append(note(record.description.split('\n\n')[0]));
     const facts=el('div',undefined,'craftFacts');
     const fact=(label,value)=>{if(value!=null)facts.append(el('span',label+' '+value))};
@@ -370,7 +375,7 @@ const craftingPage=(()=>{
     let c,roster;
     try{
       const [catalog,people]=await Promise.all([getCrafting(),
-        tab==='items'?api('/api/profiles?view=skills').catch(()=>null):null]);
+        ['items','progressions'].includes(tab)?api('/api/profiles?view=skills').catch(()=>null):null]);
       c=catalog;
       if(c&&people)roster=people.map(p=>({name:seedlingLabel(p),levels:skillLevels(c,p.skills)}));
     }catch(error){
@@ -387,7 +392,7 @@ const craftingPage=(()=>{
     const all=tab==='skills'?c.tree.ordered.map(({key})=>[key,c.skills.get(key)]):
       [...c.items].filter(([,v])=>tab!=='machines'||v.machine)
       .sort((a,b)=>a[1].name.localeCompare(b[1].name));
-    const requested=query.get('key'), filtersNow=filters.get(tab)||{q:'',category:'',only:false};
+    const requested=query.get('key'), filtersNow=filters.get(tab)||{q:'',category:'',only:tab==='progressions'};
     const head=el('div',undefined,'craftTop'), nav=el('nav',undefined,'craftTabs');
     head.append(el('h2','Crafting'),el('small',(demoMode?'Fictional examples':c.version?'SEED '+c.version:'Local snapshot')+' · '+count(c.count)+' recipes'));
     nav.setAttribute('aria-label','Crafting database');
@@ -406,8 +411,8 @@ const craftingPage=(()=>{
     select.value=filtersNow.category;
     only.type='checkbox';only.checked=filtersNow.only;
     total.role='status';
-    sidebar.append(labeled('Search '+tabs[tab].toLowerCase(),search),select);
-    if(tab==='items'){
+    sidebar.append(labeled(tab==='progressions'?'Find an item or machine':'Search '+tabs[tab].toLowerCase(),search),select);
+    if(tab==='items'||tab==='progressions'){
       const check=el('label',undefined,'craftCheck');
       check.append(only,'With a recipe');
       sidebar.append(check);

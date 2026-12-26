@@ -126,6 +126,8 @@ class AccessTests(unittest.TestCase):
         self.request("/demo/api/crafting", self.host, {}, 403)
         self.request("/demo/crafting.js")
         self.request("/crafting.js", self.user)
+        self.request("/demo/progressions.js")
+        self.request("/progressions.js", self.user)
         icon = "/api/crafting/icon?id="
         self.request(icon+"tea.svg", status=401)
         self.request(icon+"tea.svg", self.user, status=404)
