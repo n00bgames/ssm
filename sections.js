@@ -205,6 +205,13 @@ function dashboard(){
     counts.append(tile);
   }
   main.replaceChildren(el('h2','Dashboard'),counts);
+  if(demoMode||state.allEntities.some(e=>e.entity_kind==='society')){
+    const invite=el('div',undefined,'demoStrip');
+    invite.append(el('strong',demoMode?'Willow Basin clinic':'Society Projects'),
+      el('span',demoMode?'60 cold compresses on hand. Can your Seedlings help reach 150?':'See what your society needs and volunteer a Seedling.'),
+      link(demoMode?'Try a project →':'Open projects →','projects'));
+    main.append(invite);
+  }
   if(!demoMode){
     const latest=el('section',undefined,'latestIssue');
     latest.hidden=true;
@@ -393,6 +400,7 @@ function deleteButton(entity,kind,report){
       form.append(note('This removes the '+kind+', its '+info.imports+' imported ZIP(s), all their rows and '+info.rules+' permission rule(s).'));
       if(info.public)form.append(note('Its public login showcase entry will be removed.'));
       if(info.stockpiles)form.append(note(info.stockpiles+' shared stockpile target(s) will be deleted.'));
+      if(info.projects)form.append(note(info.projects+' society project(s) and their reservations will be deleted.'));
       if(info.branches)form.append(note(info.branches+' branch(es), including their counts and targets, will be deleted.'));
       if(info.logo)form.append(note('Its '+kind+' logo and any pending replacement will be deleted.'));
       if(info.links)form.append(note(kind==='society'?info.links+' linked business(es) will remain without a society.':
@@ -1314,7 +1322,7 @@ async function refresh(name,kind){
   }
   const directoryKind={businesses:'business',societies:'society'}[current];
   document.title=active.textContent+' · SSM';
-  for(const key of ['dashboard','directory','settings','user','seedlings','entityProfile','crafting','newsroom']){
+  for(const key of ['dashboard','directory','settings','user','seedlings','entityProfile','crafting','projects','newsroom']){
     $(key).hidden=key!==current;
   }
   $('newsroom').replaceChildren();
@@ -1323,6 +1331,7 @@ async function refresh(name,kind){
     if(params.get('archive')==='1')params.set('tab','archive');
     return editorialPage(id,params);
   }
+  if(current==='projects')return projects.page(id,new URLSearchParams(query).get('society'));
   if(current==='crafting'){
     preferred=undefined;
     return craftingPage(id,new URLSearchParams(query));

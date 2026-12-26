@@ -10,6 +10,9 @@
 !ssm_editorial.py
 !ssm_issues.py
 !ssm_stockpiles.py
+!ssm_projects.py
+!projects.js
+!test_projects.py
 !ssm_branches.py
 !ssm_stock_scan.py
 !branches.js

@@ -96,7 +96,13 @@ function renderStockpiles(target,range){
       const head=row(title,flag(item),close);head.classList.add('stockHead');
       box.append(head);
       if(item.replenish>0)box.append(el('p','Restock '+fmt(item.replenish)+' units to reach '+fmt(item.goal.target)+'.','stockCallout'));
-      if(item.replenish>0&&item.goal.target<=1000000&&data.through>=Math.max(...Object.values(data.clocks))){
+        if(!business&&item.replenish>0&&!data.stale&&data.through>=Math.max(...Object.values(data.clocks))){
+          if(demoMode)head.insertBefore(link('View projects','projects'),close);
+          else if(data.canOrganize){
+            head.insertBefore(button('Start project',()=>projects.restock(data.entity,item.resource,item.goal.target)),close);
+          }
+        }
+        if(item.replenish>0&&item.goal.target<=1000000&&data.through>=Math.max(...Object.values(data.clocks))){
         const scope={entity:data.entity,kind:business?'business':'society',branch};
         getCrafting().then(c=>{
           if(!c||!box.isConnected)return;

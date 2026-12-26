@@ -15,7 +15,8 @@ CAPABILITIES = {"reports.view": "View reports", "reports.post": "Post reports",
                 "business.logo": "Manage business logo",
                 "business.stockpiles": "Manage branches, counts and targets (requires View reports)",
                 "society.logo": "Manage society logo", "society.link": "List society for business assignment",
-                "society.stockpiles": "Manage stockpile targets (requires View reports)"}
+                "society.stockpiles": "Manage stockpile targets (requires View reports)",
+                "society.projects": "Manage projects (Leaders by default, requires View reports, excludes Guests)"}
 SESSION_SECONDS = 12 * 3600
 _PASSWORD_SLOTS = threading.BoundedSemaphore(2)
 
@@ -263,7 +264,8 @@ def permissions(db, user):
         "SELECT entity FROM business_links WHERE owner=?", (user["id"],))}
     for row in db.execute("""SELECT * FROM access_rules WHERE subject IN (?,?)
                             ORDER BY CASE WHEN subject=? THEN 1 ELSE 0 END""", (role, personal, personal)):
-        rights = result.setdefault((row["entity"], row["kind"]), set())
+        defaults = {"society.projects"} if role == "role:leader" and row["kind"] == "society" else set()
+        rights = result.setdefault((row["entity"], row["kind"]), defaults)
         if row["allowed"]:
             rights.add(row["capability"])
         else:
@@ -271,7 +273,9 @@ def permissions(db, user):
     # A field grant by itself must not enable entity management or society assignment.
     for rights in result.values():
         if "reports.view" not in rights:
-            rights.difference_update(("transactions.sender", "transactions.recipient"))
+            rights.difference_update(("transactions.sender", "transactions.recipient", "society.projects"))
+        if role == "role:guest":
+            rights.discard("society.projects")
     return result
 
 
