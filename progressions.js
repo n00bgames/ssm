@@ -18,7 +18,41 @@ const progressions=(()=>{
     map.set(key,checked((map.get(key)||0)+n));
   }
 
-  function plan(c,target,quantity,{recipes=new Map(),stations=new Map(),build=new Map(),buildAll=false}={}){
+  // Reports identify supplies by display name. Never assign one reading to
+  // several catalog entries or silently combine conflicting spellings.
+  const normalized=s=>s.trim().toLowerCase().replace(/\s+/g,' ');
+  function itemNames(c){
+    const names=new Map();
+    for(const [key,item] of c.items){
+      const label=normalized(item.name);
+      names.set(label,names.has(label)?null:key);
+    }
+    return names;
+  }
+  function matchStock(c,snapshot){
+    const names=itemNames(c), counts=new Map(), readings=new Map(), skipped=[];
+    for(const item of snapshot.items){
+      const label=normalized(item.resource);
+      counts.set(label,(counts.get(label)||0)+1);
+    }
+    for(const item of snapshot.items){
+      const label=normalized(item.resource), key=names.get(label);
+      if(!key||counts.get(label)>1||!Number.isSafeInteger(item.quantity)||item.quantity<0)skipped.push(item.resource);
+      else readings.set(key,item);
+    }
+    return {readings,skipped};
+  }
+  function available(snapshot,readings,target,{limits=new Map(),protect=false,allowStale=false}={}){
+    const stock=new Map();
+    if(snapshot.latest==null||snapshot.stale&&!allowStale)return stock;
+    for(const [k,{quantity,minimum}] of readings){
+      const usable=Math.max(0,quantity-(protect&&k!==target?minimum:0));
+      stock.set(k,Math.min(usable,limits.get(k)??usable));
+    }
+    return stock;
+  }
+
+  function plan(c,target,quantity,{recipes=new Map(),stations=new Map(),build=new Map(),buildAll=false,stock=new Map()}={}){
     if(!c.items.has(target)||!Number.isInteger(quantity)||quantity<1||quantity>1000000)
       throw new RangeError('Enter a whole number from 1 to 1,000,000.');
     const blocked=new Map(), starting=new Set(), supplied=new Set(), selected=new Map(recipes);
@@ -89,24 +123,38 @@ const progressions=(()=>{
     let result;
     do{result=graph()}while(!result);
     const {steps,source,equipment}=result;
-    for(const k of blocked.keys())if(equipment.get(k)!=='cycle'&&source.get(k)!=='cycle')blocked.delete(k);
     const demand=new Map([[target,quantity]]), raw=new Map(), surplus=new Map(), skills=new Map();
+    const used=new Map(), remaining=new Map(), activeStations=new Set();
+    function allocate(k){
+      const need=demand.get(k)||0, amount=Math.min(need,checked(stock.get(k)??0));
+      if(amount)used.set(k,amount);
+      if(need)remaining.set(k,need-amount);
+      return need-amount;
+    }
     const times={manual:0,auto:0};
-    for(const [key,state] of equipment)if(state==='build')add(demand,key,1);
     // Consumers precede suppliers in this pass. Each shared recipe runs just
     // enough times for its most demanding guaranteed output, including coproducts.
     for(let i=steps.length-1;i>=0;i--){
       const step=steps[i], r=step.recipe, yields=new Map();
       for(const [k,n,p] of r.outputs)if(p===100)add(yields,k,n);
-      step.runs=Math.max(...[...step.products].map(k=>Math.ceil(demand.get(k)/yields.get(k))));
+      step.products=new Set([...step.products].filter(k=>allocate(k)>0));
+      if(!step.products.size)continue;
+      step.key=step.products.values().next().value;
+      step.runs=Math.max(...[...step.products].map(k=>Math.ceil(remaining.get(k)/yields.get(k))));
+      // A workstation is reusable. Only request it when at least one consumer
+      // actually runs, after applying stock for the finished goods.
+      if(step.station&&!activeStations.has(step.station)){
+        activeStations.add(step.station);
+        if(equipment.get(step.station)==='build')add(demand,step.station,1);
+      }
       step.inputs=r.inputs.map(([key,n])=>[key,checked(n*step.runs)]);
       step.outputs=r.outputs.map(([key,n,p])=>[key,checked(n*step.runs),p]);
       for(const [key,n] of step.inputs)add(demand,key,n);
       for(const [key,n] of yields){
-        const extra=checked(n*step.runs)-(step.products.has(key)?demand.get(key):0);
+        const extra=checked(n*step.runs)-(step.products.has(key)?remaining.get(key):0);
         if(extra)add(surplus,key,extra);
       }
-      if(!r.inputs.length)for(const k of step.products)raw.set(k,demand.get(k));
+      if(!r.inputs.length)for(const k of step.products)raw.set(k,remaining.get(k));
       for(const mode of ['manual','auto']){
         times[mode]=r[mode]==null||times[mode]==null?null:checked(times[mode]+r[mode]*step.runs);
       }
@@ -115,35 +163,123 @@ const progressions=(()=>{
         step.path.every(([k,n])=>Number.isInteger(n)&&n>=0&&n<=c.skills.get(k)?.max);
       if(step.known)for(const [k,n] of step.path)skills.set(k,Math.max(n,skills.get(k)??0));
     }
-    for(const k of source.keys())raw.set(k,demand.get(k));
-    return {...result,raw,demand,surplus,skills,times,blocked,selected};
+    for(const k of source.keys()){
+      const missing=allocate(k);
+      if(missing)raw.set(k,missing);
+      else source.delete(k);
+    }
+    for(const [k,mode] of equipment){
+      if(!activeStations.has(k))equipment.delete(k);
+      else if(mode==='build'&&!remaining.get(k))equipment.set(k,'stock');
+    }
+    for(const k of blocked.keys())if(equipment.get(k)!=='cycle'&&source.get(k)!=='cycle')blocked.delete(k);
+    return {steps:steps.filter(s=>s.runs),source,equipment,raw,demand,used,remaining,surplus,skills,times,blocked,selected};
   }
 
   const drafts=new Map();
-  function render(content,c,target,ui){
+  const fresh=()=>({quantity:1,recipes:new Map(),stations:new Map(),build:new Map(),buildAll:false,
+    view:'Build order',sourceId:'',protect:false,limits:new Map()});
+  const sourceId=s=>JSON.stringify([s.kind,s.entity,s.branch]);
+  const findItem=(c,name)=>itemNames(c).get(normalized(name));
+  function start(key,quantity,source){
+    // Carry the total target, never the shortfall. The latest snapshot will
+    // be fetched under the current user's rights and subtracted once.
+    drafts.set(key,{...fresh(),quantity,sourceId:sourceId(source),view:'Inventory'});
+    location.hash='crafting?'+new URLSearchParams({tab:'progressions',key});
+  }
+  function render(content,c,target,ui,sources){
     const {comparison,itemLink,skillLink,path,group,line,where}=ui;
     const name=k=>c.items.get(k).name;
     const fmt=n=>n.toLocaleString();
     const duration=n=>n==null?'Incomplete':craftTime(n,1);
-    const fresh=()=>({quantity:1,recipes:new Map(),stations:new Map(),build:new Map(),buildAll:false,view:'Build order'});
     const state=drafts.get(target)||fresh();
     drafts.set(target,state);
     const qty=el('input'), reset=button('Reset plan',()=>{
       Object.assign(state,fresh());
       qty.value='1';
-      update();
+      picker.value='';
+      loadInventory();
     });
     qty.type='number';qty.min='1';qty.max='1000000';qty.value=state.quantity;
     const top=el('div',undefined,'craftTop planControls'), body=el('div',undefined,'planBody');
-    top.append(labeled('Units needed',qty),reset);
-    content.append(top,body);
+    const picker=el('select'), info=el('div',undefined,'planSnapshot');
+    info.role='status';
+    option(picker,'','No inventory');
+    for(const src of sources||[])option(picker,sourceId(src),src.kind==='society'?'Society · '+src.entity:
+      'Branch · '+src.entity+' / '+src.name);
+    const refresh=button('Refresh',()=>loadInventory());
+    refresh.title='Reload inventory';
+    picker.value=state.sourceId;
+    const inventoryLabel=labeled('Inventory source',picker);
+    inventoryLabel.classList.add('planSource');
+    top.append(labeled('Target units',qty),inventoryLabel,refresh,reset);
+    content.append(top,info,body);
+    let snapshot=null, matched=null, serial=0, allowStale=false, loading=false;
+    picker.onchange=()=>{
+      state.sourceId=picker.value;
+      state.limits.clear();
+      state.protect=false;
+      loadInventory();
+    };
+    async function loadInventory(){
+      const request=++serial, src=sources?.find(s=>sourceId(s)===state.sourceId);
+      snapshot=matched=null;
+      allowStale=false;
+      loading=!!src;
+      refresh.hidden=!src;
+      info.replaceChildren();
+      if(!src){
+        if(!sources||state.sourceId)info.append(el('p','Inventory source unavailable. No stock deducted. Reopen Progressions to retry.','bad'));
+        else if(!sources.length)info.append(note('No accessible societies or branches with reports. Planning without stock.'));
+        picker.value='';
+        update();
+        return;
+      }
+      body.replaceChildren();
+      info.append(note('Reading latest inventory…'));
+      const params=new URLSearchParams({kind:src.kind,entity:src.entity});
+      if(src.kind==='business')params.set('branch',src.branch);
+      try{
+        const data=await api('/api/stockpiles/planning?'+params);
+        if(request!==serial||!content.isConnected)return;
+        if(sourceId(data)!==sourceId(src))throw Error('Inventory changed. Reopen Progressions.');
+        matched=matchStock(c,data);
+        snapshot=data;
+        info.replaceChildren();
+        if(data.latest==null){
+          info.append(note(src.branch?'No finished count for this branch. No stock deducted.':'No society inventory snapshot. No stock deducted.'));
+        }else{
+          const stamp=h=>'τ '+Math.floor(h/24)+(src.branch?'':' · '+String(h%24).padStart(2,'0')+':00');
+          info.append(el('strong',(src.branch?src.name+' · Finished count · ':'Society stock · ')+stamp(data.latest)));
+          if(data.stale){
+            const accept=el('input'), label=el('label',undefined,'craftCheck');
+            accept.type='checkbox';
+            accept.onchange=()=>{allowStale=accept.checked;update()};
+            label.append(accept,'Use this stale snapshot for this estimate');
+            info.append(el('p','Stale inventory · '+fmt(data.through-data.latest)+' simulation hours behind the latest report or count. Deductions paused unless selected.','bad'),label);
+          }
+          if(matched.skipped.length){
+            const list=el('details');
+            list.append(el('summary',fmt(matched.skipped.length)+' unmatched or ambiguous supplies excluded'),note(matched.skipped.join(' · ')));
+            info.append(list);
+          }
+        }
+      }catch(e){
+        if(request!==serial)return;
+        info.replaceChildren(el('p','Could not load inventory. No stock deducted. '+e.message,'bad'));
+      }
+      if(request===serial){loading=false;update()}
+    }
     qty.oninput=()=>update();
 
     function update(focus){
       body.replaceChildren();
+      if(loading)return;
+      const active=snapshot?.latest!=null&&(!snapshot.stale||allowStale);
+      const stock=active?available(snapshot,matched.readings,target,{...state,allowStale}):new Map();
       let p;
       try{
-        p=plan(c,target,qty.valueAsNumber,state);
+        p=plan(c,target,qty.valueAsNumber,{...state,stock});
       }catch(e){
         if(!(e instanceof RangeError))throw e;
         body.append(el('p',e.message,'bad'));
@@ -151,6 +287,15 @@ const progressions=(()=>{
       }
       state.quantity=qty.valueAsNumber;
       const {steps,equipment,source,skills,raw,selected,demand}=p;
+      if(active){
+        const left=p.remaining.get(target), used=p.used.get(target)||0;
+        const balance=el('div',undefined,'planBalance');
+        balance.role='status';
+        balance.append(el('strong',left?fmt(left)+' still needed':'Target covered',left?'planGap':'good'),
+          el('span',fmt(used)+' of '+fmt(state.quantity)+' target units from stock'),
+          el('small',fmt(p.used.size)+' supplies applied · Planning only. No stock reserved.'));
+        body.append(balance);
+      }
       const producers=new Map();
       steps.forEach((s,i)=>{
         s.number=i+1;
@@ -188,7 +333,7 @@ const progressions=(()=>{
         body.append(status);
       }
       const nav=el('div',undefined,'planNav'), panel=el('div',undefined,'planPanel');
-      const views={'Build order':order,Tree:tree,Materials:materials,Machines:machines,Skills:training,Routes:choices};
+      const views={'Build order':order,Tree:tree,Materials:materials,Inventory:inventory,Machines:machines,Skills:training,Routes:choices};
       for(const title of Object.keys(views)){
         const tab=button(title,()=>{
           state.view=title;
@@ -210,6 +355,7 @@ const progressions=(()=>{
       }
 
       function reason(k){
+        if(p.remaining.get(k)===0)return 'Covered by inventory';
         return {cycle:'Source externally · circular recipe',chance:'Chance output only · source externally',
           missing:'No production recipe listed',external:'Source externally'}[source.get(k)];
       }
@@ -227,7 +373,7 @@ const progressions=(()=>{
         },'planJump');
       }
       function order(){
-        for(const [k] of source)panel.append(line(itemLink(k,demand.get(k)),reason(k)));
+        for(const [k] of source)panel.append(line(itemLink(k,p.remaining.get(k)),reason(k)));
         if(!steps.length)return;
         panel.append(note('Open any step for the recipe, skill path and Seedling matches. '+
           (stationCount?'Includes '+stationCount+' machine builds.':'Assumes existing machines. Change this under Machines.')));
@@ -257,7 +403,7 @@ const progressions=(()=>{
         panel.append(note('Expand ingredients to trace each branch. Step numbers refer to shared batches in the build order.'));
         function branch(k,n,depth,equip=false){
           const s=producers.get(k), label=(equip?'Machine · ':fmt(n)+' × ')+name(k);
-          if(!s||equip&&equipment.get(k)!=='build')return line(itemLink(k,n),equip?
+          if(!s||equip&&equipment.get(k)!=='build')return line(itemLink(k,n),equip&&equipment.get(k)!=='stock'?
             (equipment.get(k)==='available'?'Existing machine':'Supply this machine'):reason(k));
           const node=el('details',undefined,'planBranch'), summary=el('summary');
           summary.append(illustrate(el('span',label),c.items.get(k)),el('small','Step '+s.number));
@@ -266,6 +412,7 @@ const progressions=(()=>{
             if(node.childElementCount>1)return;
             const box=el('div',undefined,'planChildren');
             box.append(line(station(s)+' · '+fmt(s.runs)+(s.runs===1?' batch':' batches')+' across plan',jump(s)));
+            if(p.used.has(k))box.append(note(fmt(p.used.get(k))+' from inventory across all branches of this recipe.'));
             if(s.known)box.append(path(s.recipe.skill,s.recipe.level));
             for(const [id,qty] of s.inputs)box.append(branch(id,qty,depth+1));
             if(s.station)box.append(branch(s.station,1,depth+1,true));
@@ -277,9 +424,65 @@ const progressions=(()=>{
         }
         panel.append(branch(target,state.quantity,0));
       }
+      function inventory(){
+        if(!active){
+          panel.append(note(snapshot?.stale?'Deductions are paused for this stale count.':'Select a society or branch with current stock to compare against your target.'));
+          return;
+        }
+        const protect=el('input'), check=el('label',undefined,'craftCheck');
+        protect.type='checkbox';protect.checked=state.protect;protect.dataset.control='protect';
+        protect.onchange=()=>{state.protect=protect.checked;update('protect')};
+        check.append(protect,'Keep watchlist minimums for ingredients and machines');
+        panel.append(check,note('Set a limit in “Use up to” or leave it blank to use all available stock. A dash means no reading. Each row combines demand across steps.'));
+        const grid=el('div',undefined,'planStock');
+        const titles=['Needed','On hand','Use up to','Applied','Still needed'];
+        const head=el('div',undefined,'planStockRow planStockHead');
+        for(const label of ['Item',...titles])head.append(el('strong',label));
+        grid.append(head);
+        for(const [k,n] of demand){
+          const r=matched.readings.get(k), row=el('div',undefined,'planStockRow');
+          const title=el('div');
+          title.append(itemLink(k));
+          if(state.protect&&k!==target&&r?.minimum)title.append(el('small','Minimum '+fmt(r.minimum)));
+          row.append(title);
+          function cell(index,value,cls){
+            const box=el('div',undefined,cls);
+            box.append(el('small',titles[index]),value);
+            row.append(box);
+          }
+          cell(0,fmt(n));
+          cell(1,r?fmt(r.quantity):'—');
+          if(r?.quantity){
+            const cap=el('input');
+            cap.type='number';cap.min=0;cap.max=r.quantity;cap.step=1;
+            cap.placeholder=String(Math.max(0,r.quantity-(state.protect&&k!==target?r.minimum:0)));
+            cap.value=state.limits.has(k)?Math.min(r.quantity,state.limits.get(k)):'';
+            cap.dataset.control='limit-'+k;
+            cap.setAttribute('aria-label','Use up to for '+name(k));
+            cap.onchange=()=>{
+              if(!cap.validity.valid){
+                cap.reportValidity();
+                cap.value=state.limits.has(k)?Math.min(r.quantity,state.limits.get(k)):'';
+                return;
+              }
+              if(cap.value==='')state.limits.delete(k);
+              else state.limits.set(k,cap.valueAsNumber);
+              update(cap.dataset.control);
+            };
+            cap.onkeydown=e=>{if(e.key==='Enter')cap.blur()};
+            cell(2,cap);
+          }else cell(2,'—');
+          cell(3,fmt(p.used.get(k)||0));
+          const left=p.remaining.get(k);
+          cell(4,fmt(left),left?'planGap':'good');
+          grid.append(row);
+        }
+        panel.append(grid);
+      }
       function materials(){
-        panel.append(note('Starting quantities combine all branches before batch rounding. Inventory is not deducted.'));
+        panel.append(note(active?'Remaining supplies after inventory deductions and shared batch rounding.':'Starting quantities combine all branches before batch rounding. Inventory is not deducted.'));
         const list=group(el('h3','Gather or supply'));
+        if(!raw.size)list.append(note('No additional starting materials needed.'));
         for(const [k,n] of raw)list.append(line(itemLink(k,n),source.has(k)?reason(k):jump(producers.get(k))));
         panel.append(list);
         const extras=group(el('h3','Surplus and byproducts'));
@@ -305,7 +508,7 @@ const progressions=(()=>{
           check.onchange=()=>{state.build.set(k,check.checked);update(check.dataset.control)};
           label.append(check,'Build first');
           box.append(itemLink(k),el('small',({cycle:'Requires a starting machine · circular dependency',
-            missing:'Supply externally · no build recipe',available:'Already available',build:'Build once'})[mode]));
+            missing:'Supply externally · no build recipe',available:'Already available',stock:'Covered by inventory',build:'Build once'})[mode]));
           if(mode==='build')box.append(jump(producers.get(k)));
           panel.append(line(box,label));
         }
@@ -348,9 +551,9 @@ const progressions=(()=>{
           s.recipe.machines.map(k=>[k,name(k)]),s.station,v=>state.stations.set(s.recipe,v));
       }
     }
-    update();
+    loadInventory();
   }
 
-  return {plan,routes,render};
+  return {plan,routes,render,findItem,matchStock,available,start};
 })();
 if(typeof module!=='undefined')module.exports=progressions;

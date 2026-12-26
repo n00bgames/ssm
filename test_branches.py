@@ -29,6 +29,35 @@ class BranchTests(unittest.TestCase):
         return [{"name":"Shelf A","items":[{"resource":"Tea","quantity":units}]},
                 {"name":"Shelf B","items":[{"resource":"Tea","quantity":7}]}]
 
+    def test_planner_uses_one_finished_branch_and_checks_access(self):
+        self.create()
+        directory = self.endpoint+"/planning"
+        query = directory+self.query
+        a = self.post("createBranch", name="Harbor")["branch"]
+        b = self.post("createBranch", name="Hill")["branch"]
+        self.post("saveCount", branch=a, tau=98, containers=self.containers(3), complete=True)
+        self.post("saveCount", branch=a, tau=100, containers=self.containers(80), complete=False)
+        self.post("saveCount", branch=b, tau=100, containers=self.containers(13), complete=True)
+        self.assertEqual(self.request(directory, self.user), [])
+        self.request(query+f"&branch={a}", self.user, status=403)
+        self.rule("role:citizen", "business", {"reports.view":"allow"})
+        self.assertEqual([r["branch"] for r in self.request(directory, self.user)], [a, b])
+        self.request(query, self.user, status=400)
+        self.request(query+"&branch=9999", self.user, status=404)
+        first = self.request(query+f"&branch={a}", self.user)
+        self.assertEqual(first["items"], [dict(resource="Tea", quantity=10, minimum=0)])
+        self.assertEqual(first["latest"], 98*24)
+        self.assertTrue(first["stale"])
+        self.assertNotIn("combined", first)
+        self.assertNotIn("counts", first)
+        self.assertEqual(self.request(query+f"&branch={b}", self.user)["items"][0]["quantity"], 20)
+        self.request("/api/admin/owners",self.host,{"entity":"Other","owner":self.uid})
+        other = self.post("createBranch",entity="Other",name="Hill")["branch"]
+        self.request(query+f"&branch={other}",self.host,status=404)
+        empty = self.request(directory+f"?kind=business&entity=Other&branch={other}",self.host)
+        self.assertIsNone(empty["latest"])
+        self.assertEqual(empty["items"], [])
+
     def test_scoped_totals_and_revisions(self):
         self.create()
         a = self.post("createBranch", name="Harbor")["branch"]

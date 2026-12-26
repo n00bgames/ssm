@@ -134,6 +134,34 @@ def summary(db, user, data, *, alerts=False):
     return result
 
 
+def planning(db, user, data):
+    """List readable sources or return a single current snapshot for the planner."""
+    if not data:
+        rights = auth.permissions(db, user)
+        sources = db.execute("""SELECT DISTINCT entity, 'society' AS kind, NULL AS branch, NULL AS name
+                FROM reports WHERE entity_kind='society'
+                UNION ALL SELECT entity, 'business', id, name FROM stock_branches
+                ORDER BY kind DESC, entity COLLATE NOCASE, name COLLATE NOCASE""")
+        return [dict(row) for row in sources if user["role"] == "host" or
+                "reports.view" in rights.get((row["entity"], row["kind"]), ())]
+    # Never let the planner fall back to the first branch or a historical range.
+    query = {"entity": data.get("entity"), "kind": data.get("kind")}
+    if query["kind"] == "business":
+        if not data.get("branch"):
+            raise ValueError("Choose a branch.")
+        query["branch"] = data["branch"]
+    elif "branch" in data:
+        raise ValueError("Branches belong to businesses.")
+    snapshot = summary(db, user, query)
+    if query["kind"] == "business" and snapshot["branch"] is None:
+        raise auth.AuthError("Branch unavailable.", 404)
+    return dict(entity=snapshot["entity"], kind=query["kind"], branch=snapshot.get("branch"),
+                latest=snapshot["latest"], through=snapshot["through"], stale=snapshot["stale"],
+                items=[dict(resource=i["resource"], quantity=i["quantity"],
+                            minimum=i["goal"]["minimum"] if i["goal"] else 0)
+                       for i in snapshot["items"] if i["quantity"] is not None])
+
+
 def alert_lines(db, user, entity, window, kind="society"):
     if kind == "business":
         auth.require(db,user,"reports.view",entity,kind)

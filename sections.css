@@ -328,6 +328,30 @@
 .craftTimes strong{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
 .planControls{margin:18px 0;align-items:end}
 .planControls label{flex:none}
+.planControls .planSource{flex:1 1 230px;min-width:0;max-width:100%}
+.planControls .planSource select{min-width:0;width:100%;text-overflow:ellipsis}
+.planControls button[hidden]{display:none}
+.planSnapshot:not(:empty){margin:0 0 14px;font-size:14px}
+.planSnapshot .craftCheck{flex-direction:row;align-items:center;min-height:36px}
+.planSnapshot summary{padding:6px 0;color:var(--muted);font-size:13px}
+.planBalance{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;padding:13px 16px;background:var(--raised);border-radius:10px;margin-bottom:10px}
+.planBalance strong{font-size:18px}
+.planBalance small{width:100%}
+.planStockRow{display:grid;grid-template-columns:minmax(0,2.3fr) repeat(2,minmax(0,1fr)) minmax(0,1.25fr) minmax(0,1fr) minmax(0,1.1fr);align-items:center;gap:8px;text-align:right;border-bottom:1px solid var(--edge);padding:9px 0}
+.planStockRow>:first-child{text-align:left}
+.planStockRow small{display:block}
+.planStockRow>:not(:first-child)>small{display:none}
+.planStockRow input{width:100%;min-width:0;text-align:right;padding:6px 8px}
+.planStockRow input::placeholder{color:var(--subtle)}
+.planStockHead{font-size:12px;color:var(--muted)}
+.planGap{font-weight:650;color:var(--sun)}
+@container (max-width:680px){
+  .planStockHead{display:none}
+  .planStockRow:not(.planStockHead){grid-template-columns:repeat(3,minmax(0,1fr));text-align:left;padding:14px 0}
+  .planStockRow>:first-child{grid-column:1/-1}
+  .planStockRow>:not(:first-child)>small{display:block}
+  .planStockRow input{text-align:left}
+}
 .planBody{font-size:14px;container-type:inline-size;font-variant-numeric:tabular-nums}
 .planMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--field);border-radius:12px;padding:16px 0}
 .planMetrics>div{display:grid;text-align:center;gap:2px}

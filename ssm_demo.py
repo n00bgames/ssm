@@ -151,6 +151,8 @@ def reports(db):
                         count = 400 - i*2
                 if count:
                     stats["resources"].append((h, day, kind, resource, count))
+        for supply, units in (("Basin Tea", 2), ("Pressed Leaf", 1), ("Willow Bud", 3)):
+            stats["resources"].append((h, day, "stock", supply, units))
         stats["resources"].append((h, day, "gathered", "Timber", rng.randint(14, 80)))
     for owner, tables in finances.items():
         totals = {}
@@ -209,17 +211,21 @@ def build():
         db.executemany("INSERT INTO stockpile_goals VALUES(?,?,?,?,?)", [
             (TOWN, "Cold Compress", 80, 150, "demo1"),
             (TOWN, "Bandage", 100, 250, "demo2"),
-            (TOWN, "Grain", 200, 300, "demo3")])
+            (TOWN, "Grain", 200, 300, "demo3"),
+            (TOWN, "Basin Tea", 3, 5, "tea")])
         db.execute("INSERT INTO business_links(entity,owner,society) VALUES (?,?,?)", (SHOP, 1, TOWN))
         for branch, name, offset in [(1, "Market", 0), (2, "Riverside", 30)]:
             db.execute("INSERT INTO stock_branches VALUES(?,?,?,?,?)", (branch, SHOP, name, TOWN, name))
             for tau in range(234,241):
                 containers = [{"name":"Counter", "items":[{"resource":"Bandage","quantity":20+offset}]},
                               {"name":"Store room", "items":[{"resource":"Bandage","quantity":10+(240-tau)*3},
-                                                             {"resource":"Splint","quantity":18+offset}]}]
+                                                             {"resource":"Splint","quantity":18+offset},
+                                                             {"resource":"Basin Tea","quantity":1 if branch==1 else 5},
+                                                             {"resource":"Willow Bud","quantity":6+offset}]}]
                 db.execute("INSERT INTO branch_stocktakes VALUES(?,?,1,?,?)",
                            (branch,tau,json.dumps(containers),str(tau)))
             db.execute("INSERT INTO branch_goals VALUES(?,?,?,?,?)", (branch,"Bandage",35,50,name))
+            db.execute("INSERT INTO branch_goals VALUES(?,?,?,?,?)", (branch,"Basin Tea",2,5,name))
         db.commit()
         roster(db)
         with db:

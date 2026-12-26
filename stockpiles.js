@@ -96,6 +96,16 @@ function renderStockpiles(target,range){
       const head=row(title,flag(item),close);head.classList.add('stockHead');
       box.append(head);
       if(item.replenish>0)box.append(el('p','Restock '+fmt(item.replenish)+' units to reach '+fmt(item.goal.target)+'.','stockCallout'));
+      if(item.replenish>0&&item.goal.target<=1000000&&data.through>=Math.max(...Object.values(data.clocks))){
+        const scope={entity:data.entity,kind:business?'business':'society',branch};
+        getCrafting().then(c=>{
+          if(!c||!box.isConnected)return;
+          const key=progressions.findItem(c,item.resource);
+          if(key&&c.made.has(key)){
+            head.insertBefore(button('Plan restock',()=>progressions.start(key,item.goal.target,scope),'primary'),close);
+          }
+        }).catch(()=>{ /* Stock history remains usable without a catalog. */ });
+      }
       if(last){
         box.append(note('Last seen '+fmt(last[1])+' units at '+tau(last[0])+' · '+item.history.length+' of '+data.days+' tau observed'));
         if(item.quantity==null)box.append(note('Missing from the latest snapshot. Previous units are excluded from restock calculations.'));

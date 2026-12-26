@@ -186,7 +186,7 @@ const craftingPage=(()=>{
     return node;
   }
 
-  function details(c,tab,key,goal,roster){
+  function details(c,tab,key,goal,roster,sources){
     const {items,skills,made,used,machines,unlocks,books}=c;
     const skillLink=(id,level)=>skills.has(id)?skillAnchor(id,skills.get(id),level):el('span',id||'Unspecified');
     const itemLink=(id,n)=>illustrate(link((n!=null?count(n)+' × ':'')+items.get(id).name,href('items',id)),items.get(id));
@@ -304,7 +304,7 @@ const craftingPage=(()=>{
       el('small','#'+record.id));
     content.append(header,illustrate(el('h2',record.name),record,72));
     if(tab==='progressions'){
-      progressions.render(content,c,key,{comparison,itemLink,skillLink,path,group,line,where});
+      progressions.render(content,c,key,{comparison,itemLink,skillLink,path,group,line,where},sources);
       return content;
     }
     if(!isSkill)content.append(link('Plan full progression →',href('progressions',key),'more'));
@@ -372,10 +372,12 @@ const craftingPage=(()=>{
     const root=$('crafting');
     if(!pendingCatalog)root.replaceChildren(note('Loading crafting data…'));
     const tab=Object.hasOwn(tabs,query.get('tab'))?query.get('tab'):'items';
-    let c,roster;
+    let c,roster,sources;
     try{
-      const [catalog,people]=await Promise.all([getCrafting(),
-        ['items','progressions'].includes(tab)?api('/api/profiles?view=skills').catch(()=>null):null]);
+      const [catalog,people,inventory]=await Promise.all([getCrafting(),
+        ['items','progressions'].includes(tab)?api('/api/profiles?view=skills').catch(()=>null):null,
+        tab==='progressions'?api('/api/stockpiles/planning').catch(()=>null):null]);
+      sources=inventory;
       c=catalog;
       if(c&&people)roster=people.map(p=>({name:seedlingLabel(p),levels:skillLevels(c,p.skills)}));
     }catch(error){
@@ -455,7 +457,7 @@ const craftingPage=(()=>{
       list.scrollTop=active.offsetTop-list.clientHeight/3;
       const level=query.get('level');
       const goal=tab==='skills'&&explicit===selected&&/^\d+$/.test(level)&&Number(level)<=chosen[1].max?Number(level):null;
-      const detail=details(c,tab,selected,goal,roster);
+      const detail=details(c,tab,selected,goal,roster,sources);
       grid.append(detail);
       document.title=chosen[1].name+' · Crafting · SSM';
       if(explicit&&requested===selected){
