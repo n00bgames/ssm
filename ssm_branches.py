@@ -81,8 +81,8 @@ def checked_containers(entries, complete=True):
         items = record["items"]
         load,capacity = record.get("load"),record.get("capacity")
         for value,minimum in ((load,0),(capacity,1)):
-            if value is not None and (type(value) is not int or not minimum <= value <= 1_000_000_000):
-                raise ValueError("Use whole numbers for load and capacity. Capacity must be positive.")
+            if value is not None and (type(value) not in (int,float) or not minimum <= value <= 1_000_000_000):
+                raise ValueError("Check load and capacity. Capacity must be positive.")
         if complete and load is not None and capacity is not None and load>capacity:
             raise ValueError(f"{name} exceeds its maximum capacity. Check both values.")
         if not isinstance(items, list) or len(items)>200 or (complete and not items and load != 0):
@@ -105,6 +105,11 @@ def checked_containers(entries, complete=True):
                 raise ValueError("Keep at most 100 review images in a count.")
             images += len(shots)
             result["previews"] = [checked_preview(shot) for shot in shots]
+            if record.get("reported") is not None:
+                n = record["reported"]
+                if type(n) is not int or not 0 <= n <= 1_000_000_000:
+                    raise ValueError("Invalid All Items count.")
+                result["reported"] = n
         containers.append(result)
     return containers
 

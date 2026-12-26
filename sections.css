@@ -1,4 +1,16 @@
 [hidden],.hidden{display:none!important}
+.scanGuide{border:1px solid var(--edge);border-left:4px solid var(--meadow);background:var(--field);padding:16px 18px;margin:16px 0;border-radius:12px;overflow-wrap:anywhere}
+.scanGuide h3{margin:0 0 8px}
+.scanGuide strong{color:var(--meadow)}
+.scanGuide p{margin:6px 0;line-height:1.5}
+.production>.panel>.row{align-items:end;margin-top:14px}
+.production .grow select,.productionEditor input{display:block;width:100%;min-width:0}
+.productionEditor{width:min(1030px,96vw)}
+.productionEditor .stockShots img{margin:auto;height:auto;max-height:58vh}
+.productionColumns{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));margin-bottom:16px}
+.productionLine{display:grid;grid-template-columns:minmax(0,1fr) minmax(72px,24%) 42px;gap:6px;margin-bottom:8px}
+.productionLine button{padding:0;font-size:20px}
+.productionEditor .stockFooter input{width:19px}
 #projects{max-width:1020px;margin-inline:auto;overflow-wrap:anywhere}
 #projects .row{margin:14px 0}
 #projects label{display:grid;gap:6px;min-width:0}

@@ -4,12 +4,14 @@ import base64
 import io
 import json
 import re
+from statistics import median
 import subprocess
 import threading
 
 from PIL import Image, ImageChops, ImageOps
 import ssm_crafting
 import ssm_icons
+import ssm_overview
 
 _slot = threading.BoundedSemaphore(1)
 SIZE = 20
@@ -108,10 +110,10 @@ def templates(directory, modified):
     return result
 
 
-def candidates(image, box, icons):
+def candidates(image, box, icons, size=None):
     _, top, right, bottom = box
-    h = bottom-top
-    cx, cy = right-1.74*h, top-.73*h
+    h = size or bottom-top
+    cx, cy = (right-1.78*h, top-.77*h) if size else (right-1.74*h, top-.73*h)
     choices = []
     radius = .975*h
     sample = image.crop(tuple(round(v) for v in (cx-radius,cy-radius,cx+radius,cy+radius)))
@@ -162,26 +164,33 @@ def preview(image):
     raise ValueError("Crop the screenshot to the container.")
 
 
-def scan(data, directory):
+def scan(data, directory, mode="container"):
+    if mode not in ("production", "inventory", "container"):
+        raise ValueError("Unknown scan type.")
     if not _slot.acquire(blocking=False):
-        raise ValueError("Another container is being scanned. Please retry.")
+        raise ValueError("Another screenshot is being scanned. Please retry.")
     try:
         with Image.open(io.BytesIO(data), formats=("JPEG","PNG","WEBP")) as source:
             if source.width*source.height > 12_000_000 or max(source.size)>6000 or getattr(source,"is_animated",False):
                 raise ValueError("Use a still screenshot up to 12 megapixels and 6,000 pixels per side.")
             image = ImageOps.exif_transpose(source).convert("RGB")
+        if mode == "production":
+            return dict(**ssm_overview.production(ssm_overview.words(image)),preview=preview(image))
         gray = image.convert("L")
         from itertools import islice
         badges = sorted(islice(boxes(gray),49),key=lambda b:(b[1]//8,b[0]))
         if len(badges) > 48:
             raise ValueError("Crop to a section with at most 48 stacks.")
-        load,limit = capacity(gray,badges)
         counts = digits(gray,badges) if badges else {}
         catalog = directory / ssm_crafting.FILENAME
         icons = templates(directory,catalog.stat().st_mtime_ns) if catalog.is_file() else []
+        size = median(b[3]-b[1] for b in badges) if badges and mode=="inventory" else None
         stacks = [dict(box=box, quantity=counts.get(i),
-                     matches=[dict(name=name,icon=key) for score,name,key in candidates(image,box,icons)])
+                     matches=[dict(name=name,icon=key) for score,name,key in candidates(image,box,icons,size)])
                 for i,box in enumerate(badges)]
+        if mode == "inventory":
+            return ssm_overview.inventory(image,ssm_overview.words(image),stacks,preview)
+        load,limit = capacity(gray,badges)
         return dict(items=stacks,load=load,capacity=limit,preview=preview(image))
     except (OSError, Image.DecompressionBombError, SyntaxError, OverflowError):
         raise ValueError("Use a PNG, JPEG or WebP screenshot.") from None

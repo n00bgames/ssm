@@ -469,13 +469,15 @@ function directory(kind){
     }));
     box.append(heading);
     if(!society){
-      if(index>=0)box.append(button('Branches & stock',async()=>{
+      const reportTab=async tab=>{
         $('entity').value=index;
         $('entityName').value=item.name;
-        state.tab='Stockpiles';
+        state.tab=tab;
         await load();
         $('rangePanel').scrollIntoView();
-      }));
+      };
+      if(index>=0)box.append(button('Branches & stock',()=>reportTab('Stockpiles')));
+      if(index>=0&&!demoMode)box.append(button('Production',()=>reportTab('Production')));
       businessCard(item,box);
       if(item.editLogo&&entry)box.append(uploader('business',logo,{entity:item.name}),
         el('small',photoHint+'. The Host reviews new logos before they appear.'));
@@ -517,10 +519,11 @@ function reportPage(kind,prefer,tab){
     option($('entity'),i,e.entity);
     if(e.entity===prefer)$('entity').value=i;
   });
-  state.tab=tab==='stockpiles'?'Stockpiles':'Overview';
+  state.tab=tab==='stockpiles'?'Stockpiles':tab==='production'&&kind==='business'&&!demoMode?'Production':'Overview';
   for(const tab of $('tabs').children){
     const societyOnly=['Population & economy','Workforce & needs','Healthcare','Resources'];
-    tab.hidden=kind==='business'?societyOnly.includes(tab.textContent):tab.textContent==='Medical sales';
+    tab.hidden=tab.textContent==='Production'?kind!=='business'||demoMode:
+      kind==='business'?societyOnly.includes(tab.textContent):tab.textContent==='Medical sales';
   }
   show('reports',true);
   show('rangePanel',state.entities.length>0);

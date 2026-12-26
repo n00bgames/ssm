@@ -31,6 +31,7 @@ import ssm_stockpiles
 import ssm_projects
 import ssm_branches
 import ssm_stock_scan
+import ssm_production
 import ssm_registration as registration
 import ssm_commands
 import ssm_delete
@@ -38,7 +39,7 @@ import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -61,6 +62,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         ssm_editorial.initialize(db)
         ssm_issues.initialize(db)
         ssm_stockpiles.initialize(db)
+        ssm_production.initialize(db)
         ssm_commands.initialize(db)
     limiter = auth.LoginLimiter()
     signup_limiter = auth.LoginLimiter()
@@ -317,10 +319,11 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     db.execute("BEGIN")
                     result = ssm_projects.read(db, user, p)
                 return self.js(result)
-            if path in ("/api/stockpiles", "/api/stockpiles/count", "/api/stockpiles/planning"):
+            if path in ("/api/stockpiles", "/api/stockpiles/count", "/api/stockpiles/planning", "/api/production"):
                 with db:
                     db.execute("BEGIN")
-                    reader = {"/api/stockpiles/count": ssm_branches.count,
+                    reader = {"/api/production": ssm_production.read,
+                              "/api/stockpiles/count": ssm_branches.count,
                               "/api/stockpiles/planning": ssm_stockpiles.planning}.get(path, ssm_stockpiles.summary)
                     result = reader(db, user, p)
                 return self.js(result)
@@ -411,7 +414,16 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 if not fresh:
                     raise auth.AuthError("Sign in required.", 401)
                 ssm_branches.access(db, fresh, p, True)
-                return self.js(ssm_stock_scan.scan(data, Path(db_path).parent))
+                return self.js(ssm_stock_scan.scan(data, Path(db_path).parent, p.get("mode","container")))
+            if path == "/api/production":
+                data = self.json_body(512*1024)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    result = ssm_production.change(db, fresh, data)
+                return self.js(result)
             if path == "/api/projects":
                 data = self.json_body(512*1024)
                 with db:
