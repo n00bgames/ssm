@@ -29,7 +29,8 @@ def screenshot(data, *, tile=False):
             if source.width*source.height>24_000_000 or getattr(source,"is_animated",False):
                 raise ValueError("Choose one still screenshot up to 24 megapixels.")
             source.thumbnail((attempts[0][0],)*2,Image.Resampling.LANCZOS)
-            image = ImageOps.exif_transpose(source).convert("RGB")
+            # Transparent areas represent unknown coverage in a stitched map.
+            image = ImageOps.exif_transpose(source).convert("RGBA" if tile else "RGB")
             image.info.clear()
         for size,quality in attempts:
             image.thumbnail((size,size),Image.Resampling.LANCZOS)

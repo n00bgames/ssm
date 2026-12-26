@@ -10,6 +10,17 @@
 .mapGrid canvas:focus{outline:2px solid var(--meadow)}
 .mapCrop{width:min(94vw,1120px)}
 .mapCrop canvas{margin:auto;max-height:58vh;object-fit:contain;width:auto;height:auto}
+.mapImport{width:min(94vw,1160px);max-height:94dvh;overflow:auto}
+.mapImport h2{margin:0 auto 0 0;overflow-wrap:anywhere}
+.mapImport .row{align-items:center;margin:12px 0}
+.mapImport .row>*{min-width:0;max-width:100%}
+.mapImport fieldset{padding:0;border:none;min-width:0}
+.mapImport summary{cursor:pointer;color:var(--gain);font-weight:600;padding-block:12px}
+.mapImport details canvas{display:block;max-width:100%;max-height:62vh;margin:10px auto;touch-action:none;cursor:crosshair}
+.mapImport small{display:block;color:var(--muted);margin-bottom:12px}
+.mapImport [role=status]{color:var(--gain)}
+.stitchPreview{overflow:auto;max-height:58vh;border-radius:10px;background:repeating-conic-gradient(#383b35 0 25%,#222520 0 50%) 0/24px 24px}
+.stitchPreview canvas{display:block;max-width:none;height:auto}
 .mapToggle{display:flex;flex-direction:row;align-items:center;gap:9px;overflow-wrap:anywhere}
 .mapToggle input{width:18px;min-height:18px;flex:none;margin:0}
 .mapLayer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 12px;border-bottom:1px solid var(--edge);padding:9px 0}

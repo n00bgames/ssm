@@ -95,3 +95,19 @@ class MapTests(unittest.TestCase):
         layer["opacity"] = 0.5
         layer["pins"].append(dict(label=" ",x=5,y=10))
         self.update(a,status=400)
+
+    def test_missing_map_coverage_stays_transparent(self):
+        self.create()
+        m = self.new()
+        f = io.BytesIO()
+        image = Image.new("RGBA",(200,100),"green")
+        image.paste((0,0,0,0),(10,10,50,50))
+        image.save(f,"WEBP",lossless=True)
+        draft = self.request(self.endpoint+f'/tile?id={m["id"]}&revision=1&layer=0&x=0&y=0',
+                             self.host,f.getvalue())
+        self.update(draft,"publish")
+        key = draft["data"]["layers"][0]["tiles"][0]["id"]
+        data = self.request(self.endpoint+f'/tile?id={m["id"]}&tile={key}',self.user)
+        with Image.open(io.BytesIO(data)) as out:
+            self.assertEqual(out.getpixel((20,20))[3],0)
+            self.assertEqual(out.getpixel((100,60))[3],255)
