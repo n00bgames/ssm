@@ -1,6 +1,8 @@
 """Property permissions, assignments and independently counted storage."""
+import io
 import unittest
 from unittest.mock import patch
+from PIL import Image, PngImagePlugin
 
 import test_branches
 
@@ -28,6 +30,70 @@ class PropertyTests(unittest.TestCase):
     def branch(self,name="South"):
         return self.request("/api/stockpiles",self.host,dict(entity="Oak",kind="business",
                 action="createBranch",name=name))["branch"]
+
+    def test_residential_screenshot_review_and_compression(self):
+        self.create()
+        lot=self.place(cookie=self.user)["id"]
+        url=f"/api/properties/photo?id={lot}"
+        buf=io.BytesIO()
+        meta=PngImagePlugin.PngInfo()
+        meta.add_text("Description","PRIVATE_METADATA")
+        Image.effect_noise((1920,1080),85).save(buf,"PNG",pnginfo=meta)
+        self.request(url+"&action=submit",self.user,b"invalid",400)
+        self.request(url+"&action=submit",self.user,buf.getvalue())
+        pending=self.request("/api/admin/images",self.host)[0]
+        rid=pending["id"]
+        self.assertEqual(pending["kind"],"lot")
+        self.request(url,self.user,status=404)
+        self.request("/api/admin/image?id="+str(rid),self.user,status=403)
+        review=self.request("/api/admin/image?id="+str(rid),self.host)
+        self.assertLessEqual(len(review),160*1024)
+        self.assertNotIn(b"PRIVATE_METADATA",review)
+        with Image.open(io.BytesIO(review)) as im:
+            self.assertEqual(im.format,"WEBP")
+            self.assertLessEqual(im.width,960)
+            self.assertAlmostEqual(im.width/im.height,16/9,places=2)
+        decision=dict(id=rid,decision="approve")
+        self.request("/api/admin/images",self.user,decision,403)
+        self.request("/api/admin/images",self.host,decision)
+        self.assertEqual(self.request(url,self.user),review)
+        self.request(url,self.host,status=404)
+        self.request(url,status=401)
+        self.request("/demo"+url,status=403)
+        self.request(url+"&action=remove",self.user,{})
+        self.request(url,self.user,status=404)
+
+    def test_building_screenshot_replacement_and_revocation(self):
+        self.create()
+        lot=self.place(usage="Business",branches=[self.branch()])["id"]
+        building=self.place("building",lot=lot)["id"]
+        url=f"/api/properties/photo?id={building}"
+        buf=io.BytesIO()
+        Image.new("RGB",(120,90),"blue").save(buf,"PNG")
+        def submit():
+            self.request(url+"&action=submit",self.user,buf.getvalue())
+            return self.request("/api/admin/images",self.host)[0]["id"]
+        self.rule("role:citizen","business",{"reports.view":"allow"})
+        self.request(url+"&action=submit",self.user,buf.getvalue(),403)
+        self.rule("role:citizen","business",{"reports.view":"allow","business.stockpiles":"allow"})
+        first,second=submit(),submit()
+        self.request("/api/admin/images",self.host,dict(id=first,decision="approve"),404)
+        self.request("/api/admin/images",self.host,dict(id=second,decision="approve"))
+        original=self.request(url,self.user)
+        self.assertEqual(Image.open(io.BytesIO(original)).size,(120,90))
+        self.request("/api/admin/images",self.host,dict(id=submit(),decision="reject"))
+        self.assertEqual(self.request(url,self.host),original)
+        submit()
+        self.request(url+"&action=withdraw",self.user,{})
+        self.assertFalse(self.request("/api/admin/images",self.host))
+        last=submit()
+        self.rule("role:citizen","business",{"reports.view":"allow","business.stockpiles":"deny"})
+        self.request("/api/admin/images",self.host,dict(id=last,decision="approve"),403)
+        self.assertEqual(self.request(url,self.user),original)
+        self.request(self.path_api,self.host,dict(id=building,action="delete",confirm="Cottage",
+                     revision=self.directory(self.host)[building]["revision"]))
+        self.assertFalse(self.request("/api/admin/images",self.host))
+        self.request(url,self.host,status=404)
 
     def test_residence_and_assignments_are_private(self):
         self.create()

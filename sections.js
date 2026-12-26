@@ -244,6 +244,7 @@ async function imageQueue(route){
   for(const item of list){
     const card=el('article',undefined,'reviewCard');
     const title=['society','business'].includes(item.kind)?labelFor(item.kind)+' · '+item.target:
+      ['lot','building'].includes(item.kind)?labelFor(item.kind)+' screenshot #'+item.target:
       item.kind==='avatar'?'User image':'Seedling portrait #'+item.target;
     const img=el('img'), error=el('small','','bad');
     img.alt='Submitted '+title;
@@ -261,6 +262,7 @@ async function imageQueue(route){
     img.onload=()=>{approve.disabled=false};
     img.onerror=()=>{error.textContent='Preview unavailable. Refresh the queue.'};
     img.src='/api/admin/image?id='+item.id;
+    if(['lot','building'].includes(item.kind))expandPropertyPhoto(img);
     card.append(el('strong',title),el('small',item.username+' · '+item.submitted+' UTC'),img,
       row(approve,reject),error);
     box.append(card);
@@ -1440,11 +1442,13 @@ async function refresh(name,kind){
   }
   const directoryKind={businesses:'business',societies:'society'}[current];
   document.title=active.textContent+' · SSM';
-  for(const key of ['dashboard','directory','settings','user','seedlings','properties','entityProfile','crafting','projects','newsroom']){
+  for(const key of ['dashboard','directory','settings','user','seedlings','properties','maps','entityProfile','crafting','projects','newsroom']){
     $(key).hidden=key!==current;
   }
   $('newsroom').replaceChildren();
   $('properties').replaceChildren();
+  $('maps').replaceChildren();
+  if(current==='maps')return mapPage(id,new URLSearchParams(query));
   if(current==='newsroom'&&host){
     const params=new URLSearchParams(query);
     if(params.get('archive')==='1')params.set('tab','archive');
@@ -1496,6 +1500,7 @@ async function start(){
   if(demoMode){
     $('demoStrip').hidden=false;
     $('sections').querySelector('a[href="#properties"]').hidden=true;
+    $('sections').querySelector('a[href="#maps"]').hidden=true;
     $('logout').textContent='Exit demo';
     $('sections').querySelector('a[href="#settings"]').hidden=true;
     document.querySelector('h1 a').href='/demo/';

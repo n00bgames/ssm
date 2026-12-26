@@ -1,5 +1,104 @@
 'use strict';
 
+function expandPropertyPhoto(image){
+  image.tabIndex=0;image.setAttribute('role','button');
+  image.title='Enlarge screenshot';image.classList.add('propertyPhoto');
+  image.onkeydown=e=>{
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();image.click()}
+  };
+  image.onclick=()=>{
+    const dlg=el('dialog',undefined,'propertyViewer'),full=el('img');
+    full.alt=image.alt;full.src=image.src;
+    dlg.setAttribute('aria-label',image.alt);
+    dlg.append(full,button('Close',()=>dlg.close()));
+    dlg.onclose=()=>dlg.remove();
+    document.body.append(dlg);dlg.showModal();
+  };
+}
+
+// Only request the picker on a deliberate click. Release every track after one frame.
+async function capturePropertyWindow(){
+  const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+  const video=el('video'),canvas=el('canvas');
+  let timeout;
+  try{
+    video.muted=true;video.playsInline=true;video.srcObject=stream;
+    await Promise.race([video.play(),new Promise((_,reject)=>{
+      timeout=setTimeout(()=>reject(Error('No frame received. Try pasting a screenshot.')),8000);
+    })]);
+    if(!video.videoWidth||!video.videoHeight)throw Error('Select a visible window.');
+    const scale=Math.min(1,960/Math.max(video.videoWidth,video.videoHeight));
+    canvas.width=Math.max(1,Math.round(video.videoWidth*scale));
+    canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
+    canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+  }finally{
+    clearTimeout(timeout);
+    for(const track of stream.getTracks())track.stop();
+    video.srcObject=null;
+  }
+  return new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+}
+
+function propertyPhotoEditor(p){
+  const dlg=el('dialog',undefined,'propertyPhotoEditor'),input=imageInput(),preview=el('img');
+  const tools=el('fieldset'),error=el('p','','bad'),review=imageStatus(p.kind,p.id);
+  const url='/api/properties/photo?id='+p.id+'&action=';
+  let selected,objectURL;
+  dlg.setAttribute('aria-label','Property screenshot');
+  dlg.onclose=()=>{if(objectURL)URL.revokeObjectURL(objectURL);dlg.remove()};
+  error.role='alert';preview.hidden=true;preview.alt='Screenshot to submit';
+  async function change(action){
+    tools.disabled=true;error.textContent='';
+    try{
+      if(action==='submit')await api(url+action,{method:'POST',body:selected});
+      else await post(url+action,{});
+      dlg.close();await refresh();
+    }catch(e){error.textContent=e.message}
+    finally{tools.disabled=false}
+  }
+  const submit=button('Submit for review',()=>change('submit'),'primary');
+  function choose(file){
+    if(!dlg.open||tools.disabled)return;
+    if(objectURL)URL.revokeObjectURL(objectURL);
+    selected=null;submit.disabled=true;preview.hidden=true;error.textContent='';
+    if(!file||!input.accept.split(',').includes(file.type)||file.size>16*1024*1024){
+      error.textContent='Choose a PNG, JPEG or WebP up to 16 MiB.';return;
+    }
+    objectURL=URL.createObjectURL(file);
+    preview.onload=()=>{
+      if(preview.naturalWidth*preview.naturalHeight>24000000){error.textContent='Crop to 24 megapixels or less.';return}
+      selected=file;submit.disabled=false;preview.hidden=false;
+    };
+    preview.onerror=()=>{error.textContent='Unable to preview this screenshot.'};
+    preview.src=objectURL;
+  }
+  const [paste,hint]=pasteControl(input,dlg,true);
+  input.onchange=()=>{choose(input.files[0]);input.value=''};
+  const actions=row(paste);
+  if(navigator.mediaDevices?.getDisplayMedia)actions.append(button('Capture window',async()=>{
+    try{choose(await capturePropertyWindow())}
+    catch(e){error.textContent=e.name==='NotAllowedError'?'Capture canceled or unavailable. Paste or choose a file instead.':e.message}
+  }));
+  const footer=row(submit,button('Cancel',()=>dlg.close()));
+  submit.disabled=true;
+  tools.append(importGuide('Screenshot · '+p.name,
+    'Choose a file, paste a screenshot or capture a supported window. Check for chat and personal details before submitting. A Host reviews the image, including for private residences.',
+    'PNG, JPEG or WebP · 16 MiB and 24 MP maximum. SSM stores a compressed copy up to 960 pixels on its longest side and 160 KiB.'),
+    labeled('Screenshot file',input),actions,hint,preview);
+  if(review){
+    tools.append(review);
+    footer.append(button('Clear submission',()=>change('withdraw')));
+  }
+  if(p.photo){
+    tools.append(note('The current screenshot stays visible until a replacement is approved.'));
+    footer.append(button('Remove approved image',()=>{
+      if(confirm('Remove the approved screenshot?'))return change('remove');
+    },'danger'));
+  }
+  tools.append(footer);
+  dlg.append(tools,error);document.body.append(dlg);dlg.showModal();
+}
+
 async function propertyPage(route,params){
   const page=$('properties'),endpoint='/api/properties';
   const {properties,branches}=await api(endpoint);
@@ -58,6 +157,12 @@ async function propertyPage(route,params){
     if(detail)box.append(link('← All '+p.kind+'s',listPath,'entityLink'));
     const top=row(el('h3',p.name),el('span',p.business?'Business · '+(p.editable?'Editor':'View only'):'Residential · Private','propertyBadge'));
     box.append(top);
+    if(p.photo){
+      const image=el('img');
+      image.alt=p.name+' · '+p.kind+' screenshot';image.loading='lazy';
+      image.src='/api/properties/photo?id='+p.id;
+      expandPropertyPhoto(image);box.append(image);
+    }
     if(p.location)box.append(note(p.location));
     const info=el('dl');
     function field(label,value){
@@ -85,6 +190,9 @@ async function propertyPage(route,params){
     const actions=row();
     if(!detail)actions.append(link('Stockpiles',path(p),'propertyOpen'));
     if(p.editable){
+      const review=imageStatus(p.kind,p.id);
+      if(review)box.append(review);
+      actions.append(button(p.photo?'Manage screenshot':'Add screenshot',()=>propertyPhotoEditor(p)));
       actions.append(button('Edit '+p.kind,()=>editor(p.kind,p)));
       if(p.kind==='lot')actions.append(button('Add building',()=>editor('building',null,p)));
       if(detail&&(p.mine||host))actions.append(button('Delete '+p.kind,async()=>{
@@ -188,7 +296,7 @@ async function propertyPage(route,params){
       const ids=isLot&&shared()?[...choices.querySelectorAll('input:checked')].map(x=>Number(x.value)):[];
       if(isLot&&shared()&&!ids.length){error.textContent='Choose a business and at least one branch.';return}
       const nextBusiness=shared()?(isLot?business.value:selectedLot().business):null;
-      if(p&&p.business!==nextBusiness&&!confirm('Change who can access this '+type+' and its full stock history?'))return;
+      if(p&&p.business!==nextBusiness&&!confirm('Change who can access this '+type+', its screenshot and its full stock history?'))return;
       save.disabled=true;
       try{
         const result=await post(endpoint,{action:'save',kind:type,id:p?.id,revision:p?.revision,

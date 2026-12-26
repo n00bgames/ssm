@@ -1,0 +1,327 @@
+'use strict';
+
+// Crop on the user's device. Pixels outside the selected rectangle never leave the browser.
+async function mapCrop(file,upload){
+  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>16*1024*1024)
+    throw Error('Choose a PNG, JPEG or WebP up to 16 MiB.');
+  const image=new Image(),url=URL.createObjectURL(file);
+  image.src=url;
+  try{await image.decode()}finally{URL.revokeObjectURL(url)}
+  const w=image.naturalWidth,h=image.naturalHeight;
+  if(w*h>24000000)throw Error('Crop to 24 megapixels or less.');
+  const dlg=el('dialog',undefined,'mapCrop'),preview=el('canvas'),error=el('p','','bad');
+  const factor=Math.min(1,1400/w,800/h);
+  preview.width=Math.max(1,Math.round(w*factor));preview.height=Math.max(1,Math.round(h*factor));
+  const ctx=preview.getContext('2d');
+  let start,rect,busy=false;
+  function render(x=0,y=0,width=w,height=h){
+    rect=[x,y,width,height];
+    ctx.setTransform(preview.width/w,0,0,preview.height/h,0,0);
+    ctx.drawImage(image,0,0);ctx.fillStyle='#000b';ctx.fillRect(0,0,w,h);
+    ctx.drawImage(image,...rect,...rect);
+    ctx.lineWidth=3/factor;ctx.strokeStyle='#b4dc66';ctx.strokeRect(...rect);
+  }
+  function point(e){
+    const box=preview.getBoundingClientRect();
+    return [Math.min(w,Math.max(0,Math.round(w*(e.clientX-box.left)/box.width))),
+            Math.min(h,Math.max(0,Math.round(h*(e.clientY-box.top)/box.height)))];
+  }
+  preview.onpointerdown=e=>{
+    if(busy)return;
+    start=point(e);preview.setPointerCapture(e.pointerId);
+  };
+  preview.onpointermove=e=>{
+    if(!start||busy)return;
+    const [x,y]=point(e),[a,b]=start;
+    if(x!==a&&y!==b)render(Math.min(a,x),Math.min(b,y),Math.abs(a-x),Math.abs(b-y));
+  };
+  preview.onlostpointercapture=()=>{start=null};
+  dlg.oncancel=e=>{if(busy)e.preventDefault()};
+  dlg.onclose=()=>dlg.remove();
+  const save=button('Add to draft',async()=>{
+    busy=true;error.textContent='';
+    try{
+      const canvas=el('canvas');
+      canvas.width=rect[2];canvas.height=rect[3];
+      canvas.getContext('2d').drawImage(image,...rect,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',0.96));
+      if(!blob||blob.size>16*1024*1024)throw Error('Select a smaller area.');
+      await upload(blob);dlg.close();
+    }catch(e){error.textContent=e.message}
+    finally{busy=false}
+  },'primary');
+  dlg.append(el('h2','Crop screenshot'),note('Drag a rectangle around the area to keep. Exclude chat, portraits and private details. Adding a screenshot also saves your current draft.'),
+    preview,error,row(button('Reset crop',()=>{if(!busy)render()}),button('Cancel',()=>{if(!busy)dlg.close()}),save));
+  render();document.body.append(dlg);dlg.showModal();
+}
+
+async function mapPage(route,params){
+  const page=$('maps'),key=params.get('id'),endpoint='/api/maps';
+  const response=await api(endpoint+(key?'?id='+encodeURIComponent(key):''));
+  if(route!==routeId)return;
+  if(!key){
+    const box=el('section',undefined,'panel');
+    box.append(el('h2','Maps'));
+    if(host){
+      const input=el('input');
+      input.maxLength=80;input.placeholder='Town or society';
+      box.append(row(labeled('Map name',input),button('Create map',async()=>{
+        const created=await post(endpoint,{action:'create',name:input.value});
+        location.hash='maps?id='+created.id;
+      },'primary')),note('Drafts are private to Hosts. Publishing makes every layer available to all signed-in members.'));
+    }
+    if(!response.length)box.append(note(host?'Create a map to start stitching screenshots.':'No maps have been published yet.'));
+    for(const map of response){
+      const entry=row(link(map.name,'maps?id='+map.id,'more'));
+      if(host)entry.append(el('small',map.published?'Published':'Draft'));
+      box.append(entry);
+    }
+    page.append(box);return;
+  }
+  let {data,revision,published,changed}=response;
+  const id=response.id,images=new Map(),canvas=el('canvas'),ctx=canvas.getContext('2d');
+  const panel=el('section',undefined,'panel mapPanel'),tools=el('div'),side=el('aside'),stage=el('div');
+  const title=el('h2',data.name),status=el('small'),notice=el('p','','bad'),mode=el('select');
+  const zoomText=el('small'),grid=el('div',undefined,'mapGrid'),legend=el('div');
+  let cx=0,cy=0,z=1,width,height,drag,layerIndex=0,tileIndex=0,dirty=false,busy=false,ghost=false;
+  const layer=()=>data.layers[layerIndex],tile=()=>layer().tiles[tileIndex];
+  function warn(e){if(dirty&&panel.isConnected){e.preventDefault();e.returnValue=''}}
+  if(host)window.addEventListener('beforeunload',warn);
+  const visible=()=>data.layers.filter(l=>l.visible&&l.opacity>0);
+  function report(){
+    status.textContent=host?(dirty?'Unsaved edits':published?(changed?'Published · draft has changes':'Published'):'Saved draft'):'';
+  }
+  function edit(){
+    if(host){dirty=true;report()}
+    draw();
+  }
+  function fit(){
+    const tiles=visible().flatMap(l=>l.tiles);
+    if(tiles.length){
+      const left=Math.min(...tiles.map(t=>t.x)),top=Math.min(...tiles.map(t=>t.y));
+      const right=Math.max(...tiles.map(t=>t.x+t.w*t.scale)),bottom=Math.max(...tiles.map(t=>t.y+t.h*t.scale));
+      cx=(left+right)/2;cy=(top+bottom)/2;
+      z=Math.min(3,width/(right-left),height/(bottom-top))*0.94;
+    }
+    draw();
+  }
+  function zoom(factor,x=0,y=0){
+    const next=Math.min(10,Math.max(0.001,z*factor));
+    cx+=x*(1/z-1/next);cy+=y*(1/z-1/next);z=next;draw();
+  }
+  function draw(){
+    if(!canvas.isConnected||!width)return;
+    ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
+    ctx.clearRect(0,0,width,height);
+    const X=x=>(x-cx)*z+width/2,Y=y=>(y-cy)*z+height/2;
+    zoomText.textContent=Math.round(z*1000)/10+'%';
+    const layers=visible();
+    for(const l of layers){
+      for(const t of l.tiles){
+        const x=X(t.x),y=Y(t.y),w=t.w*t.scale*z,h=t.h*t.scale*z;
+        if(x>width||x+w<0||y>height||y+h<0)continue;
+        let img=images.get(t.id);
+        if(!img){
+          img=new Image();images.set(t.id,img);img.onload=draw;
+          img.onerror=()=>{notice.textContent='A screenshot could not load. Reload the map.'};
+          img.src=endpoint+'/tile?id='+id+'&tile='+t.id;
+        }
+        const selected=host&&mode.value==='move'&&tile()===t;
+        ctx.globalAlpha=l.opacity*(selected&&ghost?0.48:1);
+        if(img.complete&&img.naturalWidth)ctx.drawImage(img,x,y,w,h);
+        ctx.globalAlpha=1;
+        if(selected){ctx.strokeStyle='#ffca39';ctx.lineWidth=2;ctx.strokeRect(x,y,w,h)}
+      }
+    }
+    ctx.font='600 13px system-ui';ctx.textAlign='center';
+    for(const l of layers)for(const pin of l.pins){
+      const x=X(pin.x),y=Y(pin.y),w=Math.min(width-14,ctx.measureText(pin.label).width+18);
+      if(x<0||x>width||y<0||y>height)continue;
+      const ax=Math.min(width-w/2-3,Math.max(w/2+3,x)),ay=y<35?y+10:y-32;
+      ctx.fillStyle='#181a17ed';ctx.fillRect(ax-w/2,ay,w,23);
+      ctx.fillStyle='#faf7e8';ctx.fillText(pin.label,ax,ay+16,w-10);
+      ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fillStyle='#ffc21a';ctx.fill();
+      ctx.strokeStyle='#181a17';ctx.stroke();
+    }
+    if(!layers.some(l=>l.tiles.length||l.pins.length)){
+      ctx.fillStyle='#c3c1b7';ctx.fillText(host?'Add a screenshot or show a layer':'Show a layer to explore',width/2,height/2,width-20);
+    }
+  }
+  function resize(){
+    const first=!width;
+    width=canvas.clientWidth;height=canvas.clientHeight;
+    const d=Math.min(devicePixelRatio,2);
+    canvas.width=width*d;canvas.height=height*d;
+    if(first)fit();else draw();
+  }
+  function offset(e){
+    const r=canvas.getBoundingClientRect();
+    return {x:e.clientX-r.left-width/2,y:e.clientY-r.top-height/2};
+  }
+  canvas.onwheel=e=>{
+    e.preventDefault();const {x,y}=offset(e);zoom(e.deltaY>0?0.85:1/0.85,x,y);
+  };
+  canvas.onpointerdown=e=>{
+    if(!e.isPrimary||busy)return;
+    const {x,y}=offset(e);
+    if(host&&mode.value==='pin'){
+      const name=prompt('Pin label')?.trim();
+      if(!name)return;
+      layer().pins.push({label:name.slice(0,80),x:cx+x/z,y:cy+y/z});
+      layer().visible=true;mode.value='pan';edit();controls();return;
+    }
+    const moving=host&&mode.value==='move'&&layer().visible&&tile();
+    drag={x,y,moving,left:moving?moving.x:cx,top:moving?moving.y:cy};
+    canvas.setPointerCapture(e.pointerId);
+  };
+  canvas.onpointermove=e=>{
+    if(!drag||busy||!canvas.hasPointerCapture(e.pointerId))return;
+    const {x,y}=offset(e),dx=(x-drag.x)/z,dy=(y-drag.y)/z;
+    if(drag.moving){
+      drag.moving.x=drag.left+dx;drag.moving.y=drag.top+dy;edit();
+    }else{cx=drag.left-dx;cy=drag.top-dy;draw()}
+  };
+  canvas.onlostpointercapture=()=>{drag=null};
+  canvas.onkeydown=e=>{
+    const delta={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
+    if(!delta||busy)return;
+    e.preventDefault();
+    if(host&&mode.value==='move'&&tile()&&layer().visible){
+      tile().x+=delta[0];tile().y+=delta[1];edit();
+    }else{cx+=delta[0]*24/z;cy+=delta[1]*24/z;draw()}
+  };
+  async function persist(action,blob){
+    if(busy||route!==routeId)throw Error('Reopen the map to continue.');
+    busy=true;panel.inert=true;
+    try{
+      if(action==='upload'&&dirty){
+        const saved=await post(endpoint,{action:'save',id,revision,data});
+        revision=saved.revision;changed=saved.changed;dirty=false;report();
+      }
+      const hadTiles=data.layers.some(l=>l.tiles.length);
+      const result=blob?await api(endpoint+'/tile?'+new URLSearchParams({id,revision,layer:layerIndex,x:cx,y:cy}),
+        {method:'POST',body:blob}):await post(endpoint,{action,id,revision,data});
+      if(route!==routeId)return;
+      if(action==='delete'){dirty=false;location.hash='maps';return}
+      ({data,revision,published,changed}=result);
+      dirty=false;title.textContent=data.name;report();
+      if(blob){
+        tileIndex=layer().tiles.length-1;mode.value=hadTiles?'move':'pan';ghost=hadTiles;
+        if(!hadTiles)fit();
+      }else{mode.value='pan';ghost=false}
+      controls();draw();
+    }finally{panel.inert=false;busy=false}
+  }
+  function controls(){
+    side.replaceChildren(el('h3','Layers'));legend.replaceChildren();tools.replaceChildren();
+    for(const [i,l] of data.layers.entries()){
+      const checkbox=el('input'),range=el('input'),label=el('label',undefined,'mapToggle');
+      checkbox.type='checkbox';checkbox.checked=l.visible;
+      checkbox.onchange=()=>{l.visible=checkbox.checked;edit();controls()};
+      label.append(checkbox,l.name);
+      range.type='range';range.min=0;range.max=100;range.value=l.opacity*100;
+      range.setAttribute('aria-label',l.name+' opacity');
+      range.oninput=()=>{l.opacity=range.value/100;edit()};
+      const line=el('div',undefined,'mapLayer');line.append(label,range);
+      if(host){
+        const select=button(i===layerIndex?'Editing':'Edit',()=>{
+          layerIndex=i;tileIndex=0;mode.value='pan';ghost=false;controls();draw();
+        });
+        select.disabled=i===layerIndex;line.append(select);
+      }
+      side.append(line);
+      for(const pin of l.pins){
+        if(!host&&!l.visible)continue;
+        const entry=row(button(pin.label,()=>{
+          cx=pin.x;cy=pin.y;z=Math.max(z,0.8);
+          if(!l.visible){l.visible=true;edit();controls()}
+          draw();canvas.scrollIntoView({block:'center'});
+        }),el('small',l.name));
+        if(host)entry.append(button('Remove pin',()=>{
+          if(confirm('Remove '+pin.label+'?')){l.pins.splice(l.pins.indexOf(pin),1);edit();controls()}
+        }));
+        legend.append(entry);
+      }
+    }
+    if(!host)return;
+    const l=layer();
+    side.append(button('Add layer',()=>{
+      const name=prompt('New layer name')?.trim();
+      if(!name)return;
+      if(data.layers.length>=16)throw Error('Use up to 16 layers.');
+      data.layers.push({name:name.slice(0,80),opacity:1,visible:true,tiles:[],pins:[]});
+      layerIndex=data.layers.length-1;tileIndex=0;mode.value='pan';edit();controls();
+    }));
+    const input=imageInput(),[paste,hint]=pasteControl(input,panel,true);
+    input.onchange=async()=>{
+      const file=input.files[0];input.value='';notice.textContent='';
+      try{await mapCrop(file,blob=>persist('upload',blob))}
+      catch(e){notice.textContent=e.message}
+    };
+    const rename=button('Rename layer',()=>{
+      const name=prompt('Layer name',l.name)?.trim();
+      if(name){l.name=name.slice(0,80);edit();controls()}
+    });
+    const remove=button('Remove layer',()=>{
+      if(!confirm('Remove this layer and all its screenshots and pins from the draft?'))return;
+      data.layers.splice(layerIndex,1);layerIndex=tileIndex=0;mode.value='pan';edit();controls();
+    });
+    remove.disabled=data.layers.length===1;
+    tools.append(row(el('strong',l.name),rename,remove),row(labeled('Screenshot',input),paste),hint);
+    if(tile()){
+      const list=el('select'),scale=el('input'),blend=el('input');
+      l.tiles.forEach((t,i)=>option(list,i,'Tile '+(i+1)+' · '+t.w+' × '+t.h));
+      list.value=tileIndex;list.onchange=()=>{tileIndex=Number(list.value);mode.value='move';controls();draw()};
+      scale.type='number';scale.min=10;scale.max=500;scale.step=0.1;scale.value=+(tile().scale*100).toFixed(2);
+      scale.oninput=()=>{
+        if(!scale.value||!scale.validity.valid)return;
+        const t=tile(),next=Number(scale.value)/100;
+        t.x+=t.w*(t.scale-next)/2;t.y+=t.h*(t.scale-next)/2;t.scale=next;edit();
+      };
+      blend.type='checkbox';blend.checked=ghost;
+      blend.onchange=()=>{ghost=blend.checked;mode.value='move';draw()};
+      const fade=el('label',undefined,'mapToggle');fade.append(blend,'Fade selected tile for alignment');
+      tools.append(row(labeled('Selected tile',list),labeled('Scale (%)',scale),fade,
+        button('Bring to front',()=>{
+          const selected=l.tiles.splice(tileIndex,1)[0];l.tiles.push(selected);
+          tileIndex=l.tiles.length-1;edit();controls();
+        }),
+        button('Remove tile',()=>{
+          if(!confirm('Remove this screenshot from the draft?'))return;
+          l.tiles.splice(tileIndex,1);tileIndex=0;mode.value='pan';edit();controls();
+        })));
+    }
+    const name=el('input');name.value=data.name;name.maxLength=80;
+    name.oninput=()=>{data.name=name.value;edit()};
+    const actions=row(labeled('Map name',name),button('Save draft',()=>persist('save')),
+      button('Publish map',()=>{
+        if(confirm('Publish all layers, including hidden ones, and pins to every signed-in member?'))return persist('publish');
+      },'primary'));
+    if(published)actions.append(button('Unpublish',()=>{
+      if(dirty)throw Error('Save your draft before unpublishing.');
+      if(confirm('Hide the map from members and keep the draft?'))return persist('unpublish');
+    }));
+    actions.append(button('Delete map',()=>{
+      if(prompt('Delete this map and all screenshots permanently? Type DELETE to confirm.')==='DELETE')return persist('delete');
+    },'danger'));
+    tools.append(actions);
+  }
+  option(mode,'pan','Pan map');option(mode,'move','Move tile');option(mode,'pin','Place pin');
+  mode.onchange=draw;
+  const bar=row(button('−',()=>zoom(0.8)),zoomText,button('+',()=>zoom(1.25)),button('Fit map',fit));
+  if(host)bar.append(labeled('Tool',mode));
+  canvas.tabIndex=0;canvas.setAttribute('aria-label','Map of the settlement. Use the arrow keys to pan or move the selected tile.');
+  stage.append(bar,canvas,notice);
+  if(host)stage.append(note('Move tile lets you drag the selected screenshot or nudge it with arrow keys. Place pin adds a label to the layer you’re editing.'));
+  grid.append(stage,side);status.role='status';
+  panel.append(row(link('← Maps','maps','more'),title,status),grid,tools,legend);
+  if(host)panel.append(importGuide('Stitch screenshots',
+    'Start at the town center. Keep zoom and camera angle fixed and overlap shots by about a third. Paste here or choose a file. Crop out the interface and check for names before adding to the draft.',
+    'Pan to the next area before adding another shot. Align roads and lot corners using Move tile, fade and scale. Save draft before leaving. Publish only after reviewing every layer, even hidden ones.'));
+  page.append(panel);report();controls();resize();
+  const observer=new ResizeObserver(()=>{
+    if(canvas.isConnected)resize();
+    else{observer.disconnect();window.removeEventListener('beforeunload',warn)}
+  });
+  observer.observe(canvas);
+}

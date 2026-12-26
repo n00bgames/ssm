@@ -12,6 +12,38 @@ import ssm_auth as auth
 MAX_IMAGE = 5 * 1024 * 1024
 MAX_PROFILE = 128 * 1024
 IMAGE_SLOTS = threading.BoundedSemaphore(2)
+MAX_SCREENSHOT = 16 * 1024 * 1024
+
+
+def screenshot(data, *, tile=False):
+    """Strip metadata and preserve aspect ratio. Map tiles need more detail than cards."""
+    if not data or len(data)>MAX_SCREENSHOT:
+        raise ValueError("Choose a screenshot up to 16 MiB.")
+    if not IMAGE_SLOTS.acquire(blocking=False):
+        raise ValueError("Image processing is busy. Try again shortly.")
+    try:
+        attempts = (((3072,87),(3072,76),(2560,72),(2048,65),(1536,60)) if tile else
+                    ((960,80),(960,67),(800,65),(640,60),(448,55)))
+        limit = 1024*1024 if tile else 160*1024
+        with Image.open(io.BytesIO(data), formats=("PNG","JPEG","WEBP")) as source:
+            if source.width*source.height>24_000_000 or getattr(source,"is_animated",False):
+                raise ValueError("Choose one still screenshot up to 24 megapixels.")
+            source.thumbnail((attempts[0][0],)*2,Image.Resampling.LANCZOS)
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image.info.clear()
+        for size,quality in attempts:
+            image.thumbnail((size,size),Image.Resampling.LANCZOS)
+            output = io.BytesIO()
+            image.save(output,"WEBP",quality=quality)
+            if output.tell()<=limit:
+                return output.getvalue(),image.width,image.height
+        raise ValueError("Crop the screenshot and try again.")
+    except (Image.DecompressionBombError,OSError,SyntaxError,OverflowError) as exc:
+        raise ValueError("Choose a valid PNG, JPEG or WebP screenshot.") from exc
+    finally:
+        IMAGE_SLOTS.release()
+
+
 GROUPS = {
     "skills": ("skill", "level"),
     "perks": ("perk", "effect"),
@@ -502,7 +534,10 @@ def review(db, data, token):
         author = db.execute("SELECT id,role FROM accounts WHERE id=? AND enabled=1", (uid,)).fetchone()
         if not author:
             raise ValueError("The submitting account is disabled.")
-        if record["kind"] == "society":
+        if record["kind"] in ("lot","building"):
+            from ssm_properties import approve_photo
+            approve_photo(db,author,record)
+        elif record["kind"] == "society":
             society(db, author, key, write=True)
             db.execute("INSERT OR REPLACE INTO society_logos(entity,picture) VALUES(?,?)", (key, picture))
         elif record["kind"] == "business":

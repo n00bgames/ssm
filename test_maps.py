@@ -1,0 +1,97 @@
+"""Map publication boundaries tested through the HTTP server."""
+import io
+import sqlite3
+import unittest
+from contextlib import closing
+from PIL import Image
+
+import test_access
+
+
+class MapTests(unittest.TestCase):
+    setUp = test_access.AccessTests.setUp
+    request = test_access.AccessTests.request
+    login = test_access.AccessTests.login
+    create = test_access.AccessTests.create
+    endpoint = "/api/maps"
+
+    def new(self):
+        return self.request(self.endpoint,self.host,dict(action="create",name="Vale"))
+
+    def update(self,m,action="save",status=200):
+        return self.request(self.endpoint,self.host,dict(action=action,id=m["id"],
+                            revision=m["revision"],data=m["data"]),status)
+
+    def upload(self,m,index=0,status=200):
+        f = io.BytesIO()
+        Image.new("RGB",(3200,800),"grey").save(f,"PNG")
+        return self.request(self.endpoint+f'/tile?id={m["id"]}&revision={m["revision"]}&layer={index}&x=1&y=10',
+                            self.host,f.getvalue(),status)
+
+    def test_publish_and_edit(self):
+        self.create()
+        m = self.new()
+        url = self.endpoint+"?id="+str(m["id"])
+        self.request(self.endpoint,status=401)
+        self.request("/demo"+url,self.user,status=403)
+        self.request(self.endpoint,self.user,dict(action="create",name="Hill"),403)
+        self.request(self.endpoint+"/tile",self.user,b"png",403)
+        self.request(url,self.user,status=404)
+        self.assertEqual(self.request(self.endpoint,self.user),[])
+        self.update(m,"publish",400)
+        self.request(self.endpoint+"/tile",self.host,b"junk",400)
+        self.upload(m,-1,400)
+        draft = self.upload(m)
+        self.update(m,status=409)
+        def tile_url(tile):
+            return self.endpoint+f'/tile?id={m["id"]}&tile={tile["id"]}'
+        base = draft["data"]["layers"][0]
+        path = tile_url(base["tiles"][0])
+        self.request(path,self.user,status=404)
+        blob = self.request(path,self.host)
+        with Image.open(io.BytesIO(blob)) as im:
+            self.assertEqual(im.format,"WEBP")
+            self.assertEqual(im.size,(3072,768))
+        base["pins"].append(dict(label="Market",x=10,y=20))
+        pub = self.update(draft,"publish")
+        self.assertEqual(self.request(path,self.user),blob)
+        view = self.request(url,self.user)
+        self.assertEqual(view["data"],draft["data"])
+        changed = self.upload(pub,1)
+        layers = changed["data"]["layers"]
+        scan = tile_url(layers[1]["tiles"][0])
+        layers[0]["tiles"].clear()
+        changed["data"]["name"] = "Private edit"
+        changed = self.update(changed)
+        self.request(scan,self.user,status=404)
+        self.assertEqual(self.request(path,self.user),blob)
+        self.assertEqual(self.request(self.endpoint,self.user)[0]["name"],"Vale")
+        self.assertEqual(self.request(url,self.user),view)
+        changed = self.update(changed,"publish")
+        self.request(path,self.user,status=404)
+        self.request(scan,self.user)
+        changed = self.update(changed,"unpublish")
+        self.request(scan,self.user,status=404)
+        self.request(url,self.user,status=404)
+        self.update(changed,"delete")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM map_tiles").fetchone()[0],0)
+
+    def test_layout_integrity(self):
+        self.create()
+        a = self.upload(self.new())
+        b = self.new()
+        layer = a["data"]["layers"][0]
+        b["data"]["layers"][0] = layer
+        self.update(b,status=400)
+        layer["tiles"] *= 2
+        self.update(a,status=400)
+        layer["tiles"].pop()
+        layer["tiles"][0]["scale"] = -1
+        self.update(a,status=400)
+        layer["tiles"][0]["scale"] = 1
+        layer["opacity"] = float("nan")
+        self.update(a,status=400)
+        layer["opacity"] = 0.5
+        layer["pins"].append(dict(label=" ",x=5,y=10))
+        self.update(a,status=400)
