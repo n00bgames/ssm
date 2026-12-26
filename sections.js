@@ -1442,11 +1442,13 @@ async function refresh(name,kind){
   }
   const directoryKind={businesses:'business',societies:'society'}[current];
   document.title=active.textContent+' · SSM';
-  for(const key of ['dashboard','directory','settings','user','seedlings','properties','entityProfile','crafting','projects','newsroom']){
+  for(const key of ['dashboard','directory','settings','user','seedlings','properties','maps','entityProfile','crafting','projects','newsroom']){
     $(key).hidden=key!==current;
   }
   $('newsroom').replaceChildren();
   $('properties').replaceChildren();
+  $('maps').replaceChildren();
+  if(current==='maps')return mapPage(id,new URLSearchParams(query));
   if(current==='newsroom'&&host){
     const params=new URLSearchParams(query);
     if(params.get('archive')==='1')params.set('tab','archive');
@@ -1498,6 +1500,7 @@ async function start(){
   if(demoMode){
     $('demoStrip').hidden=false;
     $('sections').querySelector('a[href="#properties"]').hidden=true;
+    $('sections').querySelector('a[href="#maps"]').hidden=true;
     $('logout').textContent='Exit demo';
     $('sections').querySelector('a[href="#settings"]').hidden=true;
     document.querySelector('h1 a').href='/demo/';

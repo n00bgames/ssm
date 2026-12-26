@@ -33,6 +33,7 @@ import ssm_branches
 import ssm_stock_scan
 import ssm_production
 import ssm_properties
+import ssm_maps
 import ssm_registration as registration
 import ssm_commands
 import ssm_delete
@@ -40,7 +41,7 @@ import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js", "/maps.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -66,6 +67,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         ssm_stockpiles.initialize(db)
         ssm_production.initialize(db)
         ssm_properties.initialize(db)
+        ssm_maps.initialize(db)
         ssm_commands.initialize(db)
     limiter = auth.LoginLimiter()
     signup_limiter = auth.LoginLimiter()
@@ -280,6 +282,12 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             return self.send(data, mime, catalog_icon=True)
 
         def read_api(self, db, user, path, p, catalog=showcase):
+            if path in ("/api/maps", "/api/maps/tile"):
+                tile = path.endswith("/tile")
+                with db:
+                    db.execute("BEGIN")
+                    result = (ssm_maps.picture if tile else ssm_maps.read)(db,user,p)
+                return self.send(result,"image/webp") if tile else self.js(result)
             if path=="/api/properties/photo":
                 with db:
                     db.execute("BEGIN")
@@ -423,10 +431,24 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             self.js({"error": "Not found"}, 404)
 
         def write_api(self, db, user, path, p, token):
+            if path in ("/api/maps", "/api/maps/tile"):
+                auth.host_only(user)
+                image = None
+                if path.endswith("/tile"):
+                    image = profiles.screenshot(self.body(profiles.MAX_SCREENSHOT),tile=True)
+                else:
+                    p = self.json_body(512*1024)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db,token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.",401)
+                    result = ssm_maps.change(db,fresh,p,image)
+                return self.js(result)
             if path=="/api/properties/photo":
                 key,action = int(p["id"]),p["action"]
                 ssm_properties.access(db,user,key,True)
-                picture = (ssm_properties.compress_photo(self.body(ssm_properties.MAX_UPLOAD))
+                picture = (profiles.screenshot(self.body(profiles.MAX_SCREENSHOT))[0]
                            if action=="submit" else None)
                 if action!="submit":
                     self.json_body()

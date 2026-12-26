@@ -1,15 +1,10 @@
 """Private residential and permission-scoped business lots and buildings. Storage is independent of all business reports."""
-import io
 import json
-from PIL import Image, ImageOps
 
 import ssm_auth as auth
 import ssm_branches as stock
 import ssm_profiles as profiles
 import ssm_stockpiles as stockpiles
-
-MAX_UPLOAD = 16 * 1024 * 1024
-MAX_PHOTO = 160 * 1024
 
 
 def initialize(db):
@@ -118,31 +113,6 @@ def access(db,user,key,write=False):
     if write and not row["editable"]:
         raise auth.AuthError()
     return row
-
-
-def compress_photo(data):
-    if not data or len(data)>MAX_UPLOAD:
-        raise ValueError("Choose a screenshot up to 16 MiB.")
-    if not profiles.IMAGE_SLOTS.acquire(blocking=False):
-        raise ValueError("Image processing is busy. Try again shortly.")
-    try:
-        with Image.open(io.BytesIO(data), formats=("PNG","JPEG","WEBP")) as source:
-            if source.width*source.height>24_000_000 or getattr(source,"is_animated",False):
-                raise ValueError("Choose one still screenshot up to 24 megapixels.")
-            source.thumbnail((960,960),Image.Resampling.LANCZOS)
-            image = ImageOps.exif_transpose(source).convert("RGB")
-            image.info.clear()
-        for size,quality in ((960,80),(960,67),(800,65),(640,60),(448,55)):
-            image.thumbnail((size,size),Image.Resampling.LANCZOS)
-            output = io.BytesIO()
-            image.save(output,"WEBP",quality=quality)
-            if output.tell()<=MAX_PHOTO:
-                return output.getvalue()
-        raise ValueError("Crop the screenshot and try again.")
-    except (Image.DecompressionBombError,OSError,SyntaxError,OverflowError) as exc:
-        raise ValueError("Choose a valid PNG, JPEG or WebP screenshot.") from exc
-    finally:
-        profiles.IMAGE_SLOTS.release()
 
 
 def read_photo(db,user,key):

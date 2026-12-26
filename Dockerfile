@@ -25,6 +25,7 @@ COPY ssm_stockpiles.py stockpiles.js test_stockpiles.py ./
 COPY ssm_projects.py projects.js test_projects.py ./
 COPY ssm_branches.py ssm_stock_scan.py branches.js test_branches.py ./
 COPY ssm_properties.py properties.js test_properties.py ./
+COPY ssm_maps.py maps.js test_maps.py ./
 COPY ssm_overview.py ssm_production.py production.js test_production.py ./
 COPY ssm_discord.py ssm_commands.py test_discord.py ./
 COPY ssm_crafting.py ssm_icons.py test_crafting.py crafting.js progressions.js ./

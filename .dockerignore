@@ -24,6 +24,9 @@
 !properties.js
 !ssm_properties.py
 !test_properties.py
+!maps.js
+!ssm_maps.py
+!test_maps.py
 !test_stockpiles.py
 !stockpiles.js
 !ssm_discord.py
