@@ -175,7 +175,7 @@ def scan(data, directory, mode="container"):
                 raise ValueError("Use a still screenshot up to 12 megapixels and 6,000 pixels per side.")
             image = ImageOps.exif_transpose(source).convert("RGB")
         if mode == "production":
-            return dict(**ssm_overview.production(ssm_overview.words(image)),preview=preview(image))
+            return ssm_overview.production(ssm_overview.words(image),image,preview)
         gray = image.convert("L")
         from itertools import islice
         badges = sorted(islice(boxes(gray),49),key=lambda b:(b[1]//8,b[0]))

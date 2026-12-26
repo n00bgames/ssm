@@ -43,6 +43,7 @@ DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
+    "/brand/production-example.png": ("production-example.png", "image/png"),
     "/favicon.ico": ("favicon.ico", "image/x-icon"),
 }
 

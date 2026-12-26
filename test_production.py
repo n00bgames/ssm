@@ -86,6 +86,32 @@ class ProductionTests(unittest.TestCase):
 
 
 class PanelTests(unittest.TestCase):
+    def test_clock_requires_one_complete_avesta_date(self):
+        def clock(x,day,year):
+            return [(x,30,72,18,"Avesta"),(x-34,139,32,14,"Tau"),(x+3,139,19,14,str(day)),
+                    (x+27,140,3,2,"·"),(x+37,139,37,14,"Year"),(x+80,139,30,14,str(year))]
+        valid=clock(80,12,164)
+        self.assertEqual(ssm_overview.avesta_clock(valid),dict(year=164,tau=12))
+        self.assertIsNone(ssm_overview.avesta_clock(valid[1:]))
+        self.assertIsNone(ssm_overview.avesta_clock(valid[:-1]))
+        self.assertIsNone(ssm_overview.avesta_clock(valid+clock(640,13,164)))
+        for day,year in [(0,1),(25,1),(1,99999999),("I2",1)]:
+            self.assertIsNone(ssm_overview.avesta_clock(clock(80,day,year)))
+
+    def test_full_screen_excludes_footer_and_surrounding_panels(self):
+        tokens=[(410,200,44,10,"Produced"),(610,200,25,10,"Used"),
+                (410,214,16,7,"Last"),(430,214,5,7,"7"),(439,214,18,7,"taus"),
+                (730,154,16,16,"12"),(426,240,32,8,"Tea"),(562,240,12,8,"12"),
+                (626,241,16,8,"Leaf"),(762,241,6,8,"9"),
+                (425,380,80,8,"Chat"),(765,380,14,8,"45"),
+                (80,70,72,18,"Avesta"),(45,179,32,14,"Tau"),(83,179,19,14,"24"),
+                (105,180,3,2,"-"),(115,179,37,14,"Year"),(157,179,30,14,"100")]
+        result=ssm_overview.production(tokens,Image.new("RGB",(1000,600)),lambda im:im.size)
+        self.assertEqual(result["clock"],dict(year=100,tau=24))
+        self.assertEqual(result["produced"],[dict(resource="Tea",quantity=12)])
+        self.assertEqual(result["used"],[dict(resource="Leaf",quantity=9)])
+        self.assertEqual(result["preview"],(395,129))
+
     def test_columns_and_split_total(self):
         tokens=[(10,100,44,10,"Produced"),(210,100,25,10,"Used"),
                 (10,114,16,7,"Last"),(30,114,5,7,"7"),(39,114,18,7,"taus"),

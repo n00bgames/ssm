@@ -23,7 +23,30 @@ def lines(tokens, tolerance):
     return [sorted(row) for row in rows]
 
 
-def production(tokens):
+def avesta_clock(tokens):
+    # Read the date line immediately below the Avesta clock. Ignore Earth time,
+    # the scheduler's year-only footer, and messages elsewhere on the screen.
+    dates = set()
+    for x,y,w,h,text in tokens:
+        if text.casefold() != "avesta" or h < 4:
+            continue
+        # Scale relative to the label width so OCR height jitter is harmless.
+        unit = w / 4
+        region = [t for t in tokens if x-3.5*unit < t[0] < x+8*unit
+                  and y+4.5*unit < t[1] < y+9*unit]
+        for row in lines(region, unit*.48):
+            match = re.fullmatch(r"tau\s*([0-9]{1,2})\s*[·•.\-–:]?\s*year\s*([0-9]{1,8})",
+                                 " ".join(t[4] for t in row), re.I)
+            if match:
+                tau,year = map(int,match.groups())
+                if 1 <= tau <= 24 and year*24+tau-1 <= 1_000_000_000:
+                    dates.add((year,tau))
+    if len(dates)==1:
+        year,tau = dates.pop()
+        return dict(year=year,tau=tau)
+
+
+def production(tokens, image=None, preview=None):
     # Locate the two column headings instead of assuming a fixed screen size.
     pair = next(((a,b) for a in tokens if a[4].lower()=="produced"
                  for b in tokens if b[4].lower()=="used" and abs(a[1]-b[1]) < a[3]
@@ -33,16 +56,26 @@ def production(tokens):
     left,right = pair
     width = right[0]-left[0]
     top = left[1]
-    caption = " ".join(t[4] for t in tokens if top-width*.38 < t[1] < top+width*.13)
+    caption = " ".join(t[4] for t in tokens if left[0]-width*.04 < t[0] < right[0]+width*.94
+                       and top-width*.38 < t[1] < top+width*.13)
     if not re.search(r"last\s+7\s+taus?\b", caption, re.I):
         raise ValueError("Include the Last 7 taus label in your Overview screenshot.")
     total = "".join(t[4] for t in sorted(tokens) if right[0]+width*.5 < t[0] < right[0]+width*.96
                     and top-width*.45 < t[1] < top-width*.12 and t[4].isascii() and t[4].isdigit())
 
+    # Item rows are tightly stacked. Stop at the blank space after the lists
+    # so chat, hotkeys and other panels below the overview stay out of drafts.
+    bottom = top+width*.18
+    for y in sorted(t[1] for t in tokens if top+width*.11 < t[1] and
+                    any(start+width*.067 < t[0] < start+width*.90 for start in (left[0],right[0]))):
+        if y-bottom > width*.125:
+            break
+        bottom = max(bottom,y)
+
     def column(start):
         result = []
         cells = [t for t in tokens if start+width*.067 < t[0] < start+width*.90
-                 and t[1] > top+width*.11]
+                 and top+width*.11 < t[1] <= bottom]
         for row in lines(cells, width*.021):
             # The pack size in a name is not a quantity. Only read the right-aligned field.
             qty = "".join(t[4] for t in row if t[0]+t[2] > start+width*.77).replace(",", "")
@@ -50,8 +83,16 @@ def production(tokens):
             if name or qty:
                 result.append(dict(resource=name[:128],quantity=int(qty) if re.fullmatch("[0-9]{1,9}",qty) else None))
         return result
-    return dict(total=int(total) if 0<len(total)<=9 else None,
-                produced=column(left[0]),used=column(right[0]))
+    report = dict(total=int(total) if 0<len(total)<=9 else None,
+                  produced=column(left[0]),used=column(right[0]))
+    clock = avesta_clock(tokens)
+    if clock:
+        report["clock"] = clock
+    if preview:
+        box = (max(0,round(left[0]-width*.065)),max(0,round(top-width*.38)),
+               min(image.width,round(right[0]+width*.91)),min(image.height,round(bottom+width*.06)))
+        report["preview"] = preview(image.crop(box))
+    return report
 
 
 def inventory(image, tokens, stacks, preview):
