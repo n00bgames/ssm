@@ -46,7 +46,7 @@ On Windows run `.\setup-host.bat`. On any Docker Compose host run the equivalent
 docker compose exec seed python setup_host.py --db /data/seed.sqlite3
 ```
 
-Choose a username, optional email and a password of 15–256 characters. Password entry is hidden. Setup refuses to overwrite an existing host. For recovery append `--reset-password` to the same command, then enter the existing host username and a new password. This revokes that Host’s sessions. For a non-Docker installation use `python setup_host.py --db seed.sqlite3` with the same database path the server uses.
+Choose a username, optional email and a password of 9–256 characters. Password entry is hidden. Setup refuses to overwrite an existing host. For recovery append `--reset-password` to the same command, then enter the existing host username and a new password. This revokes that Host’s sessions. For a non-Docker installation use `python setup_host.py --db seed.sqlite3` with the same database path the server uses.
 
 Refresh http://127.0.0.1:28467 and sign in with the username or email. Both identifiers are case insensitive. The host can open **Settings → Manage access** to create users, change roles, disable accounts and reset passwords. Email is a login identifier only. Users can change their own passwords. Changes to account details and passwords revoke that user's sessions.
 

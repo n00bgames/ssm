@@ -28,6 +28,23 @@ class RegistrationTests(unittest.TestCase):
         row = self.request(self.queue,reviewer or self.host)["applications"][0]
         return dict(id=row["id"],revision=row["revision"],role=role,decision="approve")
 
+    def test_password_length_limits(self):
+        for password in ("x"*8, " "*9, "x"*257):
+            with self.assertRaisesRegex(ValueError, "9–256"):
+                ssm_auth.encode(password)
+        longest = self.password.ljust(256, "x")
+        self.assertTrue(ssm_auth.matches(longest, ssm_auth.encode(longest)))
+        self.password = self.password[:9]
+        self.create()
+        self.request(self.signup,body=self.fields()|{"password":self.password[:8]},status=400)
+        self.apply()
+        self.request(self.queue,self.host,self.decision("citizen"))
+        self.login("Apple")
+        new = self.password[::-1]
+        self.request("/api/password",self.user,{"current":self.password,"password":new[:8]},400)
+        self.request("/api/password",self.user,{"current":self.password,"password":new})
+        self.login("Bee",new)
+
     def test_hold_reject_release_and_isolation(self):
         self.request(self.signup,body={},status=503)
         self.create()
