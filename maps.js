@@ -30,7 +30,7 @@ async function mapUploadSettings(route){
 
 function checkMapFile(file,limit){
   if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))
-    throw Error('Choose a PNG, JPEG or WebP image. Export project files as PNG first.');
+    throw Error('Choose a PNG, JPEG or WebP image. For a .sam project, choose Optimize SAM.');
   if(file.size>limit*1024*1024)
     throw Error('This file is '+(file.size/1048576).toFixed(1)+' MiB. The limit is '+limit+' MiB. Change it in Settings → Map uploads.');
 }
@@ -115,7 +115,7 @@ async function mapPage(route,params){
       box.append(row(labeled('Map name',input),button('Create map',async()=>{
         const created=await post(endpoint,{action:'create',name:input.value});
         location.hash='maps?id='+created.id;
-      },'primary')),note('Drafts are private to Hosts. Publishing makes every layer available to all signed-in members.'));
+      },'primary'),button('Optimize SAM & daylight',()=>mapStudio())),note('Drafts are private to Hosts. Publishing makes every layer available to all signed-in members.'));
     }
     if(!response.length)box.append(note(host?'Create a map to start stitching screenshots.':'No maps have been published yet.'));
     for(const map of response){
@@ -371,7 +371,7 @@ async function mapPage(route,params){
         revision=saved.revision;changed=saved.changed;dirty=false;report();
       }
       const hadTiles=data.layers.some(l=>l.tiles.length);
-      const coords=placement?{extend:1,...placement}:{x:cx,y:cy};
+      const coords=placement?.replace?placement:placement?{extend:1,...placement}:{x:cx,y:cy};
       const result=blob?await api(endpoint+'/tile?'+new URLSearchParams({id,revision,layer:layerIndex,...coords}),
         {method:'POST',body:blob}):await post(endpoint,{action,id,revision,data});
       if(route!==routeId)return;
@@ -379,7 +379,9 @@ async function mapPage(route,params){
       ({data,revision,published,changed,pinTargets}=result);
       chosen=null;
       dirty=false;title.textContent=data.name;report();
-      if(placement){
+      if(placement?.replace){
+        mode.value='pan';ghost=false;images.delete(placement.replace);
+      }else if(placement){
         tileIndex=0;mode.value='pan';ghost=false;fit();
       }else if(blob){
         tileIndex=layer().tiles.length-1;mode.value=hadTiles?'move':'pan';ghost=hadTiles;
@@ -433,11 +435,13 @@ async function mapPage(route,params){
     });
     remove.disabled=data.layers.length===1;
     const imports=row(labeled('Screenshot',input),paste,
-      button('Auto-stitch & clean',()=>mapImport(l.name,blob=>persist('upload',blob),limit),tile()?'':'primary'));
+      button('Auto-stitch & clean',()=>mapImport(l.name,blob=>persist('upload',blob),limit),tile()?'':'primary'),
+      button('Optimize SAM & daylight',()=>mapStudio({layer:l.name,limit,upload:blob=>persist('upload',blob)})));
     if(tile())imports.append(button('Extend layer',()=>{
       mapImport(l.name,(blob,placement)=>persist('upload',blob,placement),limit,mapReference);
     },'primary'));
     tools.append(row(el('strong',l.name),rename,remove),imports,hint);
+    tools.append(note('Optimize SAM & daylight processes sweeps on this device. Choose Trim overlapping sweeps for slow pans, or keep original pixels and export a single PNG.'));
     tools.append(note('PNG, JPEG or WebP · '+limit+' MiB per file. Use Screenshot for a combined map. Change the limit in Settings → Map uploads.'));
     if(tile())tools.append(note('Extend layer matches new shots to this layer, fills gaps and expands the edges. Existing tiles and pins stay in place.'));
     if(tile()){
@@ -454,6 +458,11 @@ async function mapPage(route,params){
       blend.onchange=()=>{ghost=blend.checked;mode.value='move';draw()};
       const fade=el('label',undefined,'mapToggle');fade.append(blend,'Fade selected tile for alignment');
       tools.append(row(labeled('Selected tile',list),labeled('Scale (%)',scale),fade,
+        button('Daylight adjustment',()=>{
+          const key=tile().id;
+          return mapStudio({layer:l.name,limit,tile:{id:key,url:endpoint+'/tile?id='+id+'&tile='+key},
+            upload:blob=>persist('upload',blob,{replace:key})});
+        }),
         button('Bring to front',()=>{
           const selected=l.tiles.splice(tileIndex,1)[0];l.tiles.push(selected);
           tileIndex=l.tiles.length-1;edit();controls();

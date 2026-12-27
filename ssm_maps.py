@@ -179,13 +179,20 @@ def change(db,user,params,image=None):
     live = db.execute("SELECT published FROM world_maps WHERE id=?",(key,)).fetchone()[0]
     if image:
         index = int(params["layer"])
-        if not 0<=index<len(data["layers"]) or len(tiles(data))>=MAX_TILES:
+        if not 0<=index<len(data["layers"]) or ("replace" not in params and len(tiles(data))>=MAX_TILES):
             raise ValueError("Select a layer and use up to 48 screenshots per map.")
         blob,w,h = image
-        tile = db.execute("INSERT INTO map_tiles(map_id,picture) VALUES (?,?)",(key,blob)).lastrowid
         layer = data["layers"][index]
-        layer["visible"] = True
-        if "extend" in params:
+        if "replace" in params:
+            original = next((t for t in layer["tiles"] if t["id"]==int(params["replace"])),None)
+            if not original or "extend" in params or (original["w"],original["h"])!=(w,h):
+                raise ValueError("Cannot replace this tile at the same resolution. Download the PNG instead.")
+        tile = db.execute("INSERT INTO map_tiles(map_id,picture) VALUES (?,?)",(key,blob)).lastrowid
+        if "replace" in params:
+            # Swap only this draft reference. Keep the published image immutable.
+            original["id"] = tile
+        elif "extend" in params:
+            layer["visible"] = True
             if not layer["tiles"] or params["extend"]!="1":
                 raise ValueError("Select a layer with existing coverage.")
             # The encoder may downsample the uploaded patch. Keep its extent
@@ -194,6 +201,7 @@ def change(db,user,params,image=None):
             layer["tiles"].insert(0,dict(id=tile,w=w,h=h,scale=scale,
                 x=number(float(params["x"])),y=number(float(params["y"]))))
         else:
+            layer["visible"] = True
             layer["tiles"].append(dict(id=tile,w=w,h=h,scale=1,
                                       x=number(float(params["x"])-w/2),y=number(float(params["y"])-h/2)))
     elif action in ("save","publish"):
