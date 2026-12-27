@@ -1,11 +1,15 @@
 """Screenshot maps. Draft and last published layouts share immutable tiles."""
 import json
+import re
 
 import ssm_auth as auth
+import ssm_properties
+from ssm_showcase import Showcase
 
 MAX_TILES = 48
 DEFAULT_UPLOAD_MIB = 16
 MAX_UPLOAD_MIB = 256
+PIN_ICONS = {"pin","resource","business","home","public","hazard","power","health","water","tree","star","flag"}
 
 
 def initialize(db):
@@ -54,7 +58,42 @@ def tiles(layout):
     return {t["id"]:t for layer in layout["layers"] for t in layer["tiles"]}
 
 
-def validate(layout,previous):
+def pin_targets(db,user):
+    # Use the same directories as the profile pages. Never copy profile
+    # names or URLs into the saved pin for a private lot or building.
+    choices = {"business:"+name:dict(kind="business",name=name) for name, in db.execute(
+        f"SELECT entity FROM ({Showcase.DIRECTORY}) WHERE kind='business' ORDER BY entity COLLATE NOCASE")}
+    for p in ssm_properties.records(db,user):
+        choices[f'{p["kind"]}:{p["id"]}'] = dict(kind=p["kind"],id=p["id"],name=p["name"])
+    return choices
+
+
+def clean_pin(pin,targets):
+    if not isinstance(pin,dict):
+        raise ValueError("Invalid map pin.")
+    clean = dict(label=label(pin["label"]),x=number(pin["x"]),y=number(pin["y"]))
+    for key,limit in (("category",40),("description",400),("grid",48)):
+        text = pin.get(key,"")
+        if not isinstance(text,str) or len(text)>limit:
+            raise ValueError(f"Use up to {limit} characters for the pin {key}.")
+        if text.strip():
+            clean[key] = text.strip()
+    if "icon" in pin:
+        if not isinstance(pin["icon"],str) or pin["icon"] not in PIN_ICONS:
+            raise ValueError("Choose a pin icon.")
+        clean["icon"] = pin["icon"]
+    if "color" in pin:
+        if not isinstance(pin["color"],str) or not re.fullmatch(r"#[a-fA-F0-9]{6}",pin["color"]):
+            raise ValueError("Choose a pin color.")
+        clean["color"] = pin["color"]
+    if "target" in pin:
+        if not isinstance(pin["target"],str) or pin["target"] not in targets:
+            raise ValueError("Choose an available profile or unlink this pin.")
+        clean["target"] = pin["target"]
+    return clean
+
+
+def validate(layout,previous,targets):
     known = tiles(previous)
     layers = layout["layers"]
     if not isinstance(layers,list) or not 1<=len(layers)<=16:
@@ -77,12 +116,12 @@ def validate(layout,previous):
             clean["tiles"].append(dict(id=key,w=tile["w"],h=tile["h"],x=number(item["x"]),
                                        y=number(item["y"]),scale=number(item["scale"],0.1,5)))
         for pin in layer["pins"]:
-            clean["pins"].append(dict(label=label(pin["label"]),x=number(pin["x"]),y=number(pin["y"])))
+            clean["pins"].append(clean_pin(pin,targets))
         result["layers"].append(clean)
     return result
 
 
-def read(db,user,params):
+def read(db,user,params,*,include_targets=True):
     host = user["role"]=="host"
     if "id" not in params:
         result = []
@@ -95,13 +134,25 @@ def read(db,user,params):
     if not record or not (host or record[1]):
         raise auth.AuthError("Map unavailable.",404)
     draft,live,revision = record
+    data = json.loads(draft if host else live)
+    result = dict(id=key,data=data)
     if host:
-        return dict(id=key,data=json.loads(draft),published=bool(live),revision=revision,changed=draft!=live)
-    return dict(id=key,data=json.loads(live))
+        result.update(published=bool(live),revision=revision,changed=draft!=live)
+    if include_targets:
+        targets = pin_targets(db,user)
+        if not host:
+            # Restrict the entire marker, including coordinates and notes.
+            # Re-evaluate permissions even for a previously published map.
+            for layer in data["layers"]:
+                layer["pins"] = [p for p in layer["pins"] if "target" not in p or p["target"] in targets]
+            used = {p.get("target") for layer in data["layers"] for p in layer["pins"]}
+            targets = {k:v for k,v in targets.items() if k in used}
+        result["pinTargets"] = targets
+    return result
 
 
 def picture(db,user,params):
-    layout = read(db,user,params)["data"]
+    layout = read(db,user,params,include_targets=False)["data"]
     key = int(params["tile"])
     if key not in tiles(layout):
         raise auth.AuthError("Tile unavailable.",404)
@@ -121,7 +172,7 @@ def change(db,user,params,image=None):
         return read(db,user,dict(id=key))
 
     key = int(params["id"])
-    record = read(db,user,params)
+    record = read(db,user,params,include_targets=False)
     if str(record["revision"])!=str(params["revision"]):
         raise auth.AuthError("The map changed. Reload before editing again.",409)
     data = record["data"]
@@ -146,7 +197,7 @@ def change(db,user,params,image=None):
             layer["tiles"].append(dict(id=tile,w=w,h=h,scale=1,
                                       x=number(float(params["x"])-w/2),y=number(float(params["y"])-h/2)))
     elif action in ("save","publish"):
-        data = validate(params["data"],data)
+        data = validate(params["data"],data,pin_targets(db,user))
         if action=="publish":
             if not any(layer["tiles"] and layer["visible"] and layer["opacity"] for layer in data["layers"]):
                 raise ValueError("Show at least one screenshot before publishing.")

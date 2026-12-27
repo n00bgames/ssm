@@ -41,7 +41,7 @@ import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js", "/maps.js", "/map-import.js", "/map-stitch.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js", "/maps.js", "/map-pins.js", "/map-import.js", "/map-stitch.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -441,7 +441,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     raw = self.body(limit)
                     image = profiles.screenshot(raw,tile=True,max_bytes=limit)
                 else:
-                    p = self.json_body(512*1024)
+                    # Up to 300 pins with notes, profile links and Unicode labels.
+                    p = self.json_body(2*1024*1024 if path=="/api/maps" else 16384)
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     fresh = auth.current(db,token)
