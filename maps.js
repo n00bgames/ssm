@@ -1,21 +1,62 @@
 'use strict';
 
+const mapSettingsUrl='/api/admin/map-settings';
+async function mapUploadSettings(route){
+  const panel=$('mapSettings');
+  panel.hidden=true;
+  const limits=await api(mapSettingsUrl);
+  if(route!==routeId)return;
+  const field=el('input'),status=el('small'),form=el('form',undefined,'row');
+  field.type='number';field.min=1;field.max=limits.maximumMiB;field.step=1;
+  field.value=limits.uploadMiB;field.required=true;
+  const save=el('button','Save map limit','primary');
+  save.type='submit';status.role='status';
+  field.oninput=()=>{status.textContent=''};
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    field.disabled=save.disabled=true;status.textContent='Saving…';
+    try{
+      const result=await post(mapSettingsUrl,{uploadMiB:field.valueAsNumber});
+      status.textContent='Saved · '+result.uploadMiB+' MiB per map image. Reload any open map editors.';
+    }catch(err){status.textContent=err.message}
+    finally{field.disabled=save.disabled=false}
+  };
+  form.append(labeled('Maximum file size (MiB)',field),save,status);
+  panel.replaceChildren(el('h2','Map uploads'),
+    note('Set a limit of 1–'+limits.maximumMiB+' MiB per map image for all Hosts. Other uploads keep their own limits.'),
+    form,note('For a large combined map, use Screenshot in the map editor. SSM resizes the selected area on this device before uploading it.'));
+  panel.hidden=false;
+}
+
+function checkMapFile(file,limit){
+  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))
+    throw Error('Choose a PNG, JPEG or WebP image. Export project files as PNG first.');
+  if(file.size>limit*1024*1024)
+    throw Error('This file is '+(file.size/1048576).toFixed(1)+' MiB. The limit is '+limit+' MiB. Change it in Settings → Map uploads.');
+}
+
 // Crop on the user's device. Pixels outside the selected rectangle never leave the browser.
-async function mapCrop(file,upload){
-  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>16*1024*1024)
-    throw Error('Choose a PNG, JPEG or WebP up to 16 MiB.');
+async function mapCrop(file,upload,limit){
+  checkMapFile(file,limit);
   const image=new Image(),url=URL.createObjectURL(file);
   image.src=url;
-  try{await image.decode()}finally{URL.revokeObjectURL(url)}
+  try{await image.decode()}catch{throw Error('Could not open this image. Try a smaller PNG, JPEG or WebP.')}
+  finally{URL.revokeObjectURL(url)}
   const w=image.naturalWidth,h=image.naturalHeight;
-  if(w*h>24000000)throw Error('Crop to 24 megapixels or less.');
   const dlg=el('dialog',undefined,'mapCrop'),preview=el('canvas'),error=el('p','','bad');
+  const info=el('small'),progress=el('p','','muted');
+  progress.role='status';
+  function outputSize(width,height){
+    const ratio=Math.min(1,5120/Math.max(width,height),Math.sqrt(24000000/(width*height)));
+    return [Math.max(1,Math.floor(width*ratio)),Math.max(1,Math.floor(height*ratio))];
+  }
   const factor=Math.min(1,1400/w,800/h);
   preview.width=Math.max(1,Math.round(w*factor));preview.height=Math.max(1,Math.round(h*factor));
   const ctx=preview.getContext('2d');
   let start,rect,busy=false;
   function render(x=0,y=0,width=w,height=h){
     rect=[x,y,width,height];
+    info.textContent='Selected '+width+' × '+height+' px · Upload '+outputSize(width,height).join(' × ')+' px · Saved as compressed WebP';
     ctx.setTransform(preview.width/w,0,0,preview.height/h,0,0);
     ctx.drawImage(image,0,0);ctx.fillStyle='#000b';ctx.fillRect(0,0,w,h);
     ctx.drawImage(image,...rect,...rect);
@@ -42,16 +83,22 @@ async function mapCrop(file,upload){
     busy=true;error.textContent='';
     try{
       const canvas=el('canvas');
-      canvas.width=rect[2];canvas.height=rect[3];
-      canvas.getContext('2d').drawImage(image,...rect,0,0,canvas.width,canvas.height);
+      progress.textContent='Preparing map on this device…';
+      [canvas.width,canvas.height]=outputSize(rect[2],rect[3]);
+      const context=canvas.getContext('2d');
+      context.imageSmoothingQuality='high';
+      context.drawImage(image,...rect,0,0,canvas.width,canvas.height);
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',0.96));
-      if(!blob||blob.size>16*1024*1024)throw Error('Select a smaller area.');
+      canvas.width=1;
+      if(!blob)throw Error('Could not prepare the map. Try a smaller area.');
+      checkMapFile(blob,limit);
+      progress.textContent='Saving map to the draft…';
       await upload(blob);dlg.close();
     }catch(e){error.textContent=e.message}
-    finally{busy=false}
+    finally{busy=false;progress.textContent=''}
   },'primary');
   dlg.append(el('h2','Crop screenshot'),note('Drag a rectangle around the area to keep. Exclude chat, portraits and private details. Adding a screenshot also saves your current draft.'),
-    preview,error,row(button('Reset crop',()=>{if(!busy)render()}),button('Cancel',()=>{if(!busy)dlg.close()}),save));
+    preview,info,progress,error,row(button('Reset crop',()=>{if(!busy)render()}),button('Cancel',()=>{if(!busy)dlg.close()}),save));
   render();document.body.append(dlg);dlg.showModal();
 }
 
@@ -78,6 +125,8 @@ async function mapPage(route,params){
     }
     page.append(box);return;
   }
+  const limit=host?(await api(mapSettingsUrl)).uploadMiB:null;
+  if(route!==routeId)return;
   let {data,revision,published,changed}=response;
   const id=response.id,images=new Map(),canvas=el('canvas'),ctx=canvas.getContext('2d');
   const panel=el('section',undefined,'panel mapPanel'),tools=el('div'),side=el('aside'),stage=el('div');
@@ -279,7 +328,7 @@ async function mapPage(route,params){
     const input=imageInput(),[paste,hint]=pasteControl(input,panel,true);
     input.onchange=async()=>{
       const file=input.files[0];input.value='';notice.textContent='';
-      try{await mapCrop(file,blob=>persist('upload',blob))}
+      try{await mapCrop(file,blob=>persist('upload',blob),limit)}
       catch(e){notice.textContent=e.message}
     };
     const rename=button('Rename layer',()=>{
@@ -292,11 +341,12 @@ async function mapPage(route,params){
     });
     remove.disabled=data.layers.length===1;
     const imports=row(labeled('Screenshot',input),paste,
-      button('Auto-stitch & clean',()=>mapImport(l.name,blob=>persist('upload',blob)),tile()?'':'primary'));
+      button('Auto-stitch & clean',()=>mapImport(l.name,blob=>persist('upload',blob),limit),tile()?'':'primary'));
     if(tile())imports.append(button('Extend layer',()=>{
-      mapImport(l.name,(blob,placement)=>persist('upload',blob,placement),mapReference);
+      mapImport(l.name,(blob,placement)=>persist('upload',blob,placement),limit,mapReference);
     },'primary'));
     tools.append(row(el('strong',l.name),rename,remove),imports,hint);
+    tools.append(note('PNG, JPEG or WebP · '+limit+' MiB per file. Use Screenshot for a combined map. Change the limit in Settings → Map uploads.'));
     if(tile())tools.append(note('Extend layer matches new shots to this layer, fills gaps and expands the edges. Existing tiles and pins stay in place.'));
     if(tile()){
       const list=el('select'),scale=el('input'),blend=el('input');

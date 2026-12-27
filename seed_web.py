@@ -384,6 +384,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 return self.send(buf.getvalue(), "text/csv; charset=utf-8",
                                  extra={"Content-Disposition": f'attachment; filename="{table}.csv"'})
             auth.host_only(user)
+            if path == "/api/admin/map-settings":
+                return self.js(ssm_maps.upload_settings(db))
             if path == "/api/admin/issues":
                 return self.js(ssm_issues.listings(db, admin=True))
             if path == "/api/admin/issues/page":
@@ -431,11 +433,13 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             self.js({"error": "Not found"}, 404)
 
         def write_api(self, db, user, path, p, token):
-            if path in ("/api/maps", "/api/maps/tile"):
+            if path in ("/api/maps", "/api/maps/tile", "/api/admin/map-settings"):
                 auth.host_only(user)
                 image = None
                 if path.endswith("/tile"):
-                    image = profiles.screenshot(self.body(profiles.MAX_SCREENSHOT),tile=True)
+                    limit = ssm_maps.upload_settings(db)["uploadMiB"] * 1024 * 1024
+                    raw = self.body(limit)
+                    image = profiles.screenshot(raw,tile=True,max_bytes=limit)
                 else:
                     p = self.json_body(512*1024)
                 with db:
@@ -443,7 +447,12 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     fresh = auth.current(db,token)
                     if not fresh:
                         raise auth.AuthError("Sign in required.",401)
-                    result = ssm_maps.change(db,fresh,p,image)
+                    if path == "/api/admin/map-settings":
+                        result = ssm_maps.set_upload_limit(db,fresh,p)
+                    else:
+                        if image and len(raw) > ssm_maps.upload_settings(db)["uploadMiB"] * 1024 * 1024:
+                            raise ValueError("Map limit changed. Reload the map and try again.")
+                        result = ssm_maps.change(db,fresh,p,image)
                 return self.js(result)
             if path=="/api/properties/photo":
                 key,action = int(p["id"]),p["action"]

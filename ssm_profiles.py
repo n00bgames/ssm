@@ -15,10 +15,10 @@ IMAGE_SLOTS = threading.BoundedSemaphore(2)
 MAX_SCREENSHOT = 16 * 1024 * 1024
 
 
-def screenshot(data, *, tile=False):
+def screenshot(data, *, tile=False, max_bytes=MAX_SCREENSHOT):
     """Strip metadata and preserve aspect ratio. Map tiles need more detail than cards."""
-    if not data or len(data)>MAX_SCREENSHOT:
-        raise ValueError("Choose a screenshot up to 16 MiB.")
+    if not data or len(data)>max_bytes:
+        raise ValueError(f"Choose a screenshot up to {max_bytes // 1048576} MiB.")
     if not IMAGE_SLOTS.acquire(blocking=False):
         raise ValueError("Image processing is busy. Try again shortly.")
     try:
@@ -28,6 +28,10 @@ def screenshot(data, *, tile=False):
         with Image.open(io.BytesIO(data), formats=("PNG","JPEG","WEBP")) as source:
             if source.width*source.height>24_000_000 or getattr(source,"is_animated",False):
                 raise ValueError("Choose one still screenshot up to 24 megapixels.")
+            # Keep more detail in large combined maps, with a bounded stored size.
+            if tile and source.width*source.height > 12_000_000:
+                attempts = ((5120,89),(5120,80),(4096,78)) + attempts
+                limit = 6*1024*1024
             source.thumbnail((attempts[0][0],)*2,Image.Resampling.LANCZOS)
             # Transparent areas represent unknown coverage in a stitched map.
             image = ImageOps.exif_transpose(source).convert("RGBA" if tile else "RGB")

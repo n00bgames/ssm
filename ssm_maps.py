@@ -4,6 +4,8 @@ import json
 import ssm_auth as auth
 
 MAX_TILES = 48
+DEFAULT_UPLOAD_MIB = 16
+MAX_UPLOAD_MIB = 256
 
 
 def initialize(db):
@@ -16,7 +18,24 @@ def initialize(db):
             map_id INTEGER NOT NULL REFERENCES world_maps(id) ON DELETE CASCADE,
             picture BLOB NOT NULL);
         CREATE INDEX IF NOT EXISTS tiles_by_map ON map_tiles(map_id);
+        CREATE TABLE IF NOT EXISTS map_settings(
+            id INTEGER PRIMARY KEY CHECK(id=1), upload_mib INTEGER NOT NULL);
     """)
+
+
+def upload_settings(db):
+    row = db.execute("SELECT upload_mib FROM map_settings WHERE id=1").fetchone()
+    return dict(uploadMiB=row[0] if row else DEFAULT_UPLOAD_MIB, maximumMiB=MAX_UPLOAD_MIB)
+
+
+def set_upload_limit(db,user,data):
+    auth.host_only(user)
+    size = data.get("uploadMiB")
+    if type(size) is not int or not 1 <= size <= MAX_UPLOAD_MIB:
+        raise ValueError(f"Choose a whole number from 1 to {MAX_UPLOAD_MIB} MiB.")
+    db.execute("INSERT INTO map_settings VALUES(1,?) "
+               "ON CONFLICT(id) DO UPDATE SET upload_mib=excluded.upload_mib", (size,))
+    return upload_settings(db)
 
 
 def label(text):
