@@ -29,6 +29,35 @@ class MapTests(unittest.TestCase):
         return self.request(self.endpoint+f'/tile?id={m["id"]}&revision={m["revision"]}&layer={index}&x=1&y=10',
                             self.host,f.getvalue(),status)
 
+    def test_daylight_swaps_only_a_matching_draft_tile(self):
+        self.create()
+        m = self.upload(self.new())
+        base = m["data"]["layers"][0]
+        base["pins"].append(dict(label="Port",x=13,y=-2))
+        base["tiles"][0].update(scale=1.4,x=-151,y=323)
+        m = self.update(m,"publish")
+        old = m["data"]["layers"][0]["tiles"][0]["id"]
+        url = self.endpoint+f'/tile?id={m["id"]}&revision={m["revision"]}&replace={old}&layer='
+        def png(size):
+            f = io.BytesIO()
+            Image.new("RGB",size,"yellow").save(f,"PNG")
+            return f.getvalue()
+        data = png((3072,768))
+        self.request(url+"0",self.user,data,403)
+        self.request(url+"0",self.host,png((128,128)),400)
+        self.request(url+"1",self.host,data,400)
+        draft = self.request(url+"0",self.host,data)
+        self.request(url+"0",self.host,data,409)
+        path = self.endpoint+f'?id={m["id"]}'
+        self.assertEqual(self.request(path,self.user)["data"],m["data"])
+        new = draft["data"]["layers"][0]["tiles"][0]["id"]
+        self.assertNotEqual(old,new)
+        m["data"]["layers"][0]["tiles"][0]["id"] = new
+        self.assertEqual(draft["data"],m["data"])
+        self.request(self.endpoint+f'/tile?id={m["id"]}&tile={new}',self.user,status=404)
+        self.update(draft,"publish")
+        self.assertEqual(self.request(path,self.user)["data"],draft["data"])
+
     def test_map_upload_settings(self):
         self.create()
         url = "/api/admin/map-settings"
