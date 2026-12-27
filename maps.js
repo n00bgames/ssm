@@ -127,13 +127,97 @@ async function mapPage(route,params){
   }
   const limit=host?(await api(mapSettingsUrl)).uploadMiB:null;
   if(route!==routeId)return;
-  let {data,revision,published,changed}=response;
+  let {data,revision,published,changed,pinTargets}=response;
   const id=response.id,images=new Map(),canvas=el('canvas'),ctx=canvas.getContext('2d');
   const panel=el('section',undefined,'panel mapPanel'),tools=el('div'),side=el('aside'),stage=el('div');
   const title=el('h2',data.name),status=el('small'),notice=el('p','','bad'),mode=el('select');
   const zoomText=el('small'),grid=el('div',undefined,'mapGrid'),legend=el('div');
   let cx=0,cy=0,z=1,width,height,drag,layerIndex=0,tileIndex=0,dirty=false,busy=false,ghost=false;
   const layer=()=>data.layers[layerIndex],tile=()=>layer().tiles[tileIndex];
+  const category=el('select'),search=el('input'),labels=el('input'),details=el('section',undefined,'pinDetails');
+  const count=el('small'),filters=el('div',undefined,'pinFilters'),directory=el('div',undefined,'pinDirectory');
+  let chosen=null,hits=[];
+  function matchesPin(p){
+    const target=pinTargets[p.target];
+    return (!category.value||mapPins.category(p)===category.value)&&
+      [p.label,p.description,p.grid,mapPins.category(p),target?.name].join(' ').toLowerCase().includes(search.value.trim().toLowerCase());
+  }
+  function pinInfo(){
+    details.replaceChildren();details.hidden=!chosen;
+    if(!chosen)return;
+    const {pin,l}=chosen;
+    const close=button('Close',()=>{chosen=null;pinInfo();draw()});
+    const title=el('strong',pin.label,'grow');
+    details.append(row(mapPins.badge(pin),title,close),
+      el('small',[mapPins.category(pin),l.name,'X '+pin.x.toFixed(2)+' · Y '+pin.y.toFixed(2),
+        pin.grid?'Grid '+pin.grid:''].filter(Boolean).join('  /  ')));
+    if(pin.description)details.append(el('p',pin.description));
+    const target=pinTargets[pin.target];
+    if(target)details.append(mapPins.profile(target));
+    if(host){
+      if(pin.target&&!target)details.append(note('Profile unavailable. Edit the pin to choose a new profile or unlink it.'));
+      details.append(row(button('Edit pin',()=>editPin(pin,l)),button('Remove pin',()=>{
+        if(!confirm('Remove '+pin.label+' from the draft?'))return;
+        l.pins.splice(l.pins.indexOf(pin),1);chosen=null;controls();edit();
+      },'danger')));
+    }
+  }
+  function editPin(pin,l){
+    mapPins.editor(pin,data.layers.indexOf(l),data,pinTargets,(next,index)=>{
+      const dest=data.layers[index],old=l.pins.indexOf(pin);
+      if(old>=0&&dest===l)l.pins[old]=next;
+      else{
+        if(old>=0)l.pins.splice(old,1);
+        dest.pins.push(next);
+      }
+      dest.visible=true;if(!dest.opacity)dest.opacity=1;
+      if(layerIndex!==index){layerIndex=index;tileIndex=0;ghost=false}
+      category.value=search.value='';mode.value='pan';chosen={pin:next,l:dest};
+      if(pin.x!==next.x||pin.y!==next.y){cx=next.x;cy=next.y}
+      controls();edit();
+    });
+  }
+  function showPins(){
+    directory.replaceChildren();
+    let total=0,shown=0,selected=false;
+    for(const l of data.layers){
+      total+=l.pins.length;
+      for(const pin of l.pins){
+        if(!matchesPin(pin)||(!host&&(!l.visible||!l.opacity)))continue;
+        shown++;
+        const entry=button('',()=>{
+          cx=pin.x;cy=pin.y;z=Math.max(z,0.8);mode.value='pan';
+          chosen={pin,l};
+          if(!l.visible||!l.opacity){l.visible=true;if(!l.opacity)l.opacity=1;controls();edit()}
+          else{pinInfo();draw()}
+          canvas.scrollIntoView({block:'center'});
+        },'pinEntry');
+        if(chosen?.pin===pin&&l.visible&&l.opacity)selected=true;
+        const text=el('span');text.append(el('strong',pin.label),
+          el('small',mapPins.category(pin)+' · '+l.name+(!l.visible||!l.opacity?' · hidden':'')));
+        entry.append(mapPins.badge(pin),text);directory.append(entry);
+      }
+    }
+    count.textContent=shown+' of '+total+' pins';
+    if(!selected)chosen=null;
+    pinInfo();
+    if(!shown)directory.append(note(total?'No pins match the current filters and layers.':'No pins yet.'));
+  }
+  function pinControls(){
+    const prior=category.value;
+    category.replaceChildren();option(category,'','All categories');
+    const categories=new Set(data.layers.flatMap(l=>l.pins.map(mapPins.category)));
+    for(const name of [...categories].sort((a,b)=>a.localeCompare(b)))option(category,name,name);
+    if(categories.has(prior))category.value=prior;
+    showPins();
+  }
+  search.type='search';search.placeholder='Find a pin, grid or profile';
+  search.setAttribute('aria-label','Find pins');category.setAttribute('aria-label','Filter pins by category');
+  search.oninput=category.onchange=()=>{showPins();draw()};
+  labels.type='checkbox';labels.checked=true;labels.onchange=draw;
+  const labelSwitch=el('label',undefined,'mapToggle');labelSwitch.append(labels,'Labels');
+  filters.append(search,category,labelSwitch,count);
+  legend.append(directory);
   function warn(e){if(dirty&&panel.isConnected){e.preventDefault();e.returnValue=''}}
   if(host)window.addEventListener('beforeunload',warn);
   const visible=()=>data.layers.filter(l=>l.visible&&l.opacity>0);
@@ -182,16 +266,21 @@ async function mapPage(route,params){
         if(selected){ctx.strokeStyle='#ffca39';ctx.lineWidth=2;ctx.strokeRect(x,y,w,h)}
       }
     }
+    hits=[];
     ctx.font='600 13px system-ui';ctx.textAlign='center';
     for(const l of layers)for(const pin of l.pins){
+      if(!matchesPin(pin))continue;
       const x=X(pin.x),y=Y(pin.y),w=Math.min(width-14,ctx.measureText(pin.label).width+18);
       if(x<0||x>width||y<0||y>height)continue;
-      const ax=Math.min(width-w/2-3,Math.max(w/2+3,x)),ay=y<35?y+10:y-32;
-      ctx.fillStyle='#181a17ed';ctx.fillRect(ax-w/2,ay,w,23);
-      ctx.fillStyle='#faf7e8';ctx.fillText(pin.label,ax,ay+16,w-10);
-      ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fillStyle='#ffc21a';ctx.fill();
-      ctx.strokeStyle='#181a17';ctx.stroke();
+      const ax=Math.min(width-w/2-3,Math.max(w/2+3,x)),ay=y<46?y+21:y-44;
+      const label=labels.checked||chosen?.pin===pin;
+      if(label){
+        ctx.fillStyle='#181a17ed';ctx.beginPath();ctx.roundRect(ax-w/2,ay,w,23,6);ctx.fill();
+        ctx.fillStyle='#faf7e8';ctx.fillText(pin.label,ax,ay+16,w-10);
+      }
+      hits.push({x,y,ax,ay,w,pin,l,label});
     }
+    for(const h of hits)mapPins.marker(ctx,h.x,h.y,h.pin,chosen?.pin===h.pin);
     if(!layers.some(l=>l.tiles.length||l.pins.length)){
       ctx.fillStyle='#c3c1b7';ctx.fillText(host?'Add a screenshot or show a layer':'Show a layer to explore',width/2,height/2,width-20);
     }
@@ -211,24 +300,37 @@ async function mapPage(route,params){
     e.preventDefault();const {x,y}=offset(e);zoom(e.deltaY>0?0.85:1/0.85,x,y);
   };
   canvas.onpointerdown=e=>{
-    if(!e.isPrimary||busy)return;
+    if(!e.isPrimary||e.button!==0||busy)return;
     const {x,y}=offset(e);
     if(host&&mode.value==='pin'){
-      const name=prompt('Pin label')?.trim();
-      if(!name)return;
-      layer().pins.push({label:name.slice(0,80),x:cx+x/z,y:cy+y/z});
-      layer().visible=true;mode.value='pan';edit();controls();return;
+      if(data.layers.reduce((sum,l)=>sum+l.pins.length,0)>=300){
+        notice.textContent='This map already has 300 pins.';return;
+      }
+      notice.textContent='';mode.value='pan';
+      editPin({x:cx+x/z,y:cy+y/z},layer());return;
     }
-    const moving=host&&mode.value==='move'&&layer().visible&&tile();
-    drag={x,y,moving,left:moving?moving.x:cx,top:moving?moving.y:cy};
+    const px=x+width/2,py=y+height/2;
+    const hit=mode.value==='pan'&&(hits.findLast(h=>Math.hypot(h.x-px,h.y-py)<=17)||
+      hits.findLast(h=>h.label&&Math.abs(h.ax-px)<=h.w/2&&py>=h.ay&&py<=h.ay+23));
+    const moving=host&&(hit?hit.pin:mode.value==='move'&&layer().visible&&tile());
+    drag={x,y,hit,moving,left:moving?moving.x:cx,top:moving?moving.y:cy};
     canvas.setPointerCapture(e.pointerId);
   };
   canvas.onpointermove=e=>{
     if(!drag||busy||!canvas.hasPointerCapture(e.pointerId))return;
     const {x,y}=offset(e),dx=(x-drag.x)/z,dy=(y-drag.y)/z;
+    if(drag.hit&&!drag.moved&&Math.hypot(x-drag.x,y-drag.y)<5)return;
+    drag.moved=true;
     if(drag.moving){
-      drag.moving.x=drag.left+dx;drag.moving.y=drag.top+dy;edit();
+      const clamp=v=>Math.max(-100000,Math.min(100000,v));
+      drag.moving.x=clamp(drag.left+dx);drag.moving.y=clamp(drag.top+dy);edit();
     }else{cx=drag.left-dx;cy=drag.top-dy;draw()}
+  };
+  canvas.onpointerup=()=>{
+    if(drag?.hit&&(!drag.moved||host)){
+      chosen=drag.hit;pinInfo();draw();
+    }
+    drag=null;
   };
   canvas.onlostpointercapture=()=>{drag=null};
   canvas.onkeydown=e=>{
@@ -274,7 +376,8 @@ async function mapPage(route,params){
         {method:'POST',body:blob}):await post(endpoint,{action,id,revision,data});
       if(route!==routeId)return;
       if(action==='delete'){dirty=false;location.hash='maps';return}
-      ({data,revision,published,changed}=result);
+      ({data,revision,published,changed,pinTargets}=result);
+      chosen=null;
       dirty=false;title.textContent=data.name;report();
       if(placement){
         tileIndex=0;mode.value='pan';ghost=false;fit();
@@ -286,7 +389,7 @@ async function mapPage(route,params){
     }finally{panel.inert=false;busy=false}
   }
   function controls(){
-    side.replaceChildren(el('h3','Layers'));legend.replaceChildren();tools.replaceChildren();
+    side.replaceChildren(el('h3','Layers'));tools.replaceChildren();
     for(const [i,l] of data.layers.entries()){
       const checkbox=el('input'),range=el('input'),label=el('label',undefined,'mapToggle');
       checkbox.type='checkbox';checkbox.checked=l.visible;
@@ -294,7 +397,7 @@ async function mapPage(route,params){
       label.append(checkbox,l.name);
       range.type='range';range.min=0;range.max=100;range.value=l.opacity*100;
       range.setAttribute('aria-label',l.name+' opacity');
-      range.oninput=()=>{l.opacity=range.value/100;edit()};
+      range.oninput=()=>{const was=!!l.opacity;l.opacity=range.value/100;if(was!==!!l.opacity)showPins();edit()};
       const line=el('div',undefined,'mapLayer');line.append(label,range);
       if(host){
         const select=button(i===layerIndex?'Editing':'Edit',()=>{
@@ -303,19 +406,8 @@ async function mapPage(route,params){
         select.disabled=i===layerIndex;line.append(select);
       }
       side.append(line);
-      for(const pin of l.pins){
-        if(!host&&!l.visible)continue;
-        const entry=row(button(pin.label,()=>{
-          cx=pin.x;cy=pin.y;z=Math.max(z,0.8);
-          if(!l.visible){l.visible=true;edit();controls()}
-          draw();canvas.scrollIntoView({block:'center'});
-        }),el('small',l.name));
-        if(host)entry.append(button('Remove pin',()=>{
-          if(confirm('Remove '+pin.label+'?')){l.pins.splice(l.pins.indexOf(pin),1);edit();controls()}
-        }));
-        legend.append(entry);
-      }
     }
+    pinControls();
     if(!host)return;
     const l=layer();
     side.append(button('Add layer',()=>{
@@ -375,7 +467,7 @@ async function mapPage(route,params){
     name.oninput=()=>{data.name=name.value;edit()};
     const actions=row(labeled('Map name',name),button('Save draft',()=>persist('save')),
       button('Publish map',()=>{
-        if(confirm('Publish all layers, including hidden ones, and pins to every signed-in member?'))return persist('publish');
+        if(confirm('Publish all layers, including hidden ones, and pins to signed-in members? Pins linked to lots or buildings require access to that property.'))return persist('publish');
       },'primary'));
     if(published)actions.append(button('Unpublish',()=>{
       if(dirty)throw Error('Save your draft before unpublishing.');
@@ -391,10 +483,11 @@ async function mapPage(route,params){
   const bar=row(button('−',()=>zoom(0.8)),zoomText,button('+',()=>zoom(1.25)),button('Fit map',fit));
   if(host)bar.append(labeled('Tool',mode));
   canvas.tabIndex=0;canvas.setAttribute('aria-label','Map of the settlement. Use the arrow keys to pan or move the selected tile.');
-  stage.append(bar,canvas,notice);
-  if(host)stage.append(note('Move tile lets you drag the selected screenshot or nudge it with arrow keys. Place pin adds a label to the layer you’re editing.'));
+  stage.append(bar,canvas,details,notice);
+  stage.append(note(host?'Choose Place pin, then click the map. In Pan map, click a pin to edit or drag it to move it. Save the draft before leaving.':
+    'Select a pin on the map or in the list to see its details.'));
   grid.append(stage,side);status.role='status';
-  panel.append(row(link('← Maps','maps','more'),title,status),grid,tools,legend);
+  panel.append(row(link('← Maps','maps','more'),title,status),filters,grid,legend,tools);
   if(host)panel.append(importGuide('Stitch screenshots',
     'Keep zoom and camera angle fixed and overlap shots by about half. Use Auto-stitch & clean for a batch, or paste one shot here for manual cropping. Check for names and chat before adding to the draft.',
     'Pan to the next area before adding another shot. Align roads and lot corners using Move tile, fade and scale. Save draft before leaving. Publish only after reviewing every layer, even hidden ones.'));

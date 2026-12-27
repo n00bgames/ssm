@@ -13,6 +13,7 @@ class MapTests(unittest.TestCase):
     request = test_access.AccessTests.request
     login = test_access.AccessTests.login
     create = test_access.AccessTests.create
+    rule = test_access.AccessTests.rule
     endpoint = "/api/maps"
 
     def new(self):
@@ -126,6 +127,54 @@ class MapTests(unittest.TestCase):
         layer["opacity"] = 0.5
         layer["pins"].append(dict(label=" ",x=5,y=10))
         self.update(a,status=400)
+
+    def test_pin_styles_profiles_and_validation(self):
+        self.create()
+        m = self.upload(self.new())
+        url = self.endpoint+"?id="+str(m["id"])
+        pin = dict(label="Oak Works",x=12.25,y=-14.5,category="Foundries",icon="business",
+                   color="#12aB34",description="Open every tau",grid="82, 160",target="business:Oak")
+        m["data"]["layers"][0]["pins"].append(pin)
+        for key,value in (("category","x"*41),("description","x"*401),("grid","x"*49),
+                          ("color","red"),("icon","<img>"),("target","https://invalid.test"),
+                          ("target","business:Missing"),("target","lot:99"),("x",100001)):
+            original = pin[key]
+            pin[key] = value
+            self.update(m,status=400)
+            pin[key] = original
+        m = self.update(m,"publish")
+        view = self.request(url,self.user)
+        self.assertEqual(view["data"],m["data"])
+        self.assertEqual(view["pinTargets"],{"business:Oak":{"kind":"business","name":"Oak"}})
+        m["data"]["layers"][0]["pins"][0].update(x=-25,description="Draft only")
+        self.update(m)
+        self.assertEqual(self.request(url,self.user),view)
+
+    def test_property_pin_visibility_tracks_access(self):
+        self.create()
+        branch = self.request("/api/stockpiles",self.host,dict(entity="Oak",kind="business",
+                              action="createBranch",name="South"))["branch"]
+        def place(name,kind="lot",**options):
+            return self.request("/api/properties",self.host,
+                                dict(action="save",kind=kind,name=name,**options))["id"]
+        home = place("Private residence")
+        lot = place("Yard",usage="Business",branches=[branch])
+        building = place("Workshop","building",lot=lot)
+        m = self.upload(self.new())
+        url = self.endpoint+"?id="+str(m["id"])
+        pins = m["data"]["layers"][0]["pins"]
+        for key in (f"lot:{lot}",f"building:{building}",f"lot:{home}"):
+            pins.append(dict(label="Restricted",x=0,y=1,target=key))
+        self.update(m,"publish")
+        def check(expected):
+            view = self.request(url,self.user)
+            self.assertEqual(view["data"]["layers"][0]["pins"],pins[:expected])
+            self.assertEqual(set(view["pinTargets"]),{p["target"] for p in pins[:expected]})
+        check(0)
+        self.rule("role:citizen","business",{"reports.view":"allow"})
+        check(2)
+        self.rule("role:citizen","business",{"reports.view":"deny"})
+        check(0)
 
     def test_missing_map_coverage_stays_transparent(self):
         self.create()
