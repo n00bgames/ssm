@@ -28,6 +28,37 @@ class MapTests(unittest.TestCase):
         return self.request(self.endpoint+f'/tile?id={m["id"]}&revision={m["revision"]}&layer={index}&x=1&y=10',
                             self.host,f.getvalue(),status)
 
+    def test_map_upload_settings(self):
+        self.create()
+        url = "/api/admin/map-settings"
+        self.request(url,status=401)
+        self.request("/demo"+url,status=403)
+        self.request(url,self.user,status=403)
+        self.request(url,self.user,{"uploadMiB":64},403)
+        for value in (0, -1, True, 1.5, "64", 257, None):
+            self.request(url,self.host,{"uploadMiB":value},400)
+        self.assertEqual(self.request(url,self.host),{"uploadMiB":16,"maximumMiB":256})
+        for value in (256,64,1):
+            self.request(url,self.host,{"uploadMiB":value})
+            self.assertEqual(self.request(url,self.host)["uploadMiB"],value)
+        m = self.new()
+        tile = self.endpoint+f'/tile?id={m["id"]}&revision=1&layer=0&x=0&y=0'
+        # Exercise the request limit without sending an oversized body over TCP.
+        self.request(tile,self.host,b"x",400,**{"Content-Length":str(1024*1024+1)})
+        self.upload(m)
+
+    def test_large_combined_map_preserves_more_detail(self):
+        self.create()
+        f = io.BytesIO()
+        Image.new("RGBA",(4200,3000),(0,128,0,255)).save(f,"PNG",compress_level=0)
+        self.assertGreater(f.tell(),16*1024*1024)
+        self.request("/api/admin/map-settings",self.host,{"uploadMiB":64})
+        m = self.new()
+        draft = self.request(self.endpoint+f'/tile?id={m["id"]}&revision=1&layer=0&x=0&y=0',
+                             self.host,f.getvalue())
+        tile = draft["data"]["layers"][0]["tiles"][0]
+        self.assertEqual((tile["w"],tile["h"]),(4200,3000))
+
     def test_publish_and_edit(self):
         self.create()
         m = self.new()

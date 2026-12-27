@@ -1,7 +1,7 @@
 'use strict';
 
 // Originals remain local. Only the reviewed composite goes to the normal draft endpoint.
-function mapImport(layerName,upload,getReference){
+function mapImport(layerName,upload,limit,getReference){
   const dlg=el('dialog',undefined,'mapImport'),files=imageInput(),mode=el('select');
   const status=el('p','','muted'),error=el('p','','bad'),editor=el('div'),result=el('div');
   const inputBar=el('fieldset'),group=el('select'),shot=el('select'),preview=el('canvas'),source=el('canvas');
@@ -163,14 +163,13 @@ function mapImport(layerName,upload,getReference){
       const frames=[];
       let total=0;
       for(const file of batch){
-        if(file.size>16*1024*1024||!files.accept.split(',').includes(file.type))
-          throw Error('Choose PNG, JPEG or WebP screenshots up to 16 MiB each.');
+        checkMapFile(file,limit);
         const im=new Image();images.push(im);im.src=URL.createObjectURL(file);
         await im.decode();
         if(!dlg.open)return;
         const w=im.naturalWidth,h=im.naturalHeight;
         total+=w*h;
-        if(total>28000000||w*h>12000000)throw Error('Use a smaller batch. Limit each shot to 12 MP and the batch to 28 MP.');
+        if(total>28000000||w*h>12000000)throw Error('Use Screenshot for a combined map. Auto-stitch accepts up to 12 MP per shot and 28 MP per batch.');
         if(w<240||h<140||h>w*1.2)throw Error('Choose landscape game screenshots at least 240 × 140.');
         const canvas=el('canvas');canvas.width=w;canvas.height=h;
         const ctx=canvas.getContext('2d');ctx.drawImage(im,0,0);
@@ -211,7 +210,7 @@ function mapImport(layerName,upload,getReference){
     saving=true;lock('Saving this group…');error.textContent='';
     try{
       const blob=await encode('image/webp',getReference?patch:preview);
-      if(blob.size>16*1024*1024)throw Error('Use a smaller group for the draft.');
+      checkMapFile(blob,limit);
       if(getReference){
         const {x,y,density}=reference;
         await upload(blob,{x:x+placement.x/density,y:y+placement.y/density,width:patch.width*placement.s/density});

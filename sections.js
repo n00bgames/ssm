@@ -1483,7 +1483,7 @@ async function refresh(name,kind){
     if(host&&id===routeId){
       $('reviewPanel').hidden=false;
       $('showcasePanel').hidden=false;
-      await Promise.all([imageQueue(id),showcaseSettings(id)]);
+      await Promise.all([imageQueue(id),showcaseSettings(id),mapUploadSettings(id)]);
     }
   }
   preferred=undefined;
