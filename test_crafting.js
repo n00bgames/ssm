@@ -15,7 +15,29 @@ test('merge a clipped block with its complete reading and preserve different wee
   const other={...block,day:'Monday'};
   assert.deepEqual(mergeScans('schedules',[{...block,end:null},block,other]),[block,other]);
 });
-const {craftBatch,craftTime,skillPath,indexCrafting,skillLevels,matchRecipe}=require('./crafting.js');
+const {craftBatch,craftTime,skillPath,indexCrafting,skillLevels,matchRecipe,trainingRecipes}=require('./crafting.js');
+
+test('training follows explicit XP skills independently from prerequisites, treatments and books',()=>{
+  const base={inputs:[],outputs:[['pot',1]],machines:[],skill:'clay',level:1};
+  const early={...base,trains:['glaze','glaze']};
+  const later={...base,outputs:[['pot',1],['dust',2]],machines:['kiln'],level:4,
+    trains:['glaze','clay'],xpMultiplier:1.2};
+  const c=indexCrafting({skills:{art:{name:'Art'},clay:{name:'Clay'},glaze:{name:'Glaze',parent:'art'}},
+    items:{pot:{name:'Pot'},dust:{name:'Gold dust'},kiln:{name:'Hot kiln'},
+      balm:{name:'Balm',treatmentSkill:'art'},manual:{name:'Manual',book:{skill:'art'}}},
+    recipes:[later,early,base,{...early,xpMultiplier:0}]});
+  assert.equal(c.unlocks.get('clay').size,4);
+  assert.equal(c.unlocks.has('glaze'),false);
+  assert.deepEqual(trainingRecipes(c,'art'),[]);
+  assert.deepEqual([...c.remedies.get('art')],['balm']);
+  assert.deepEqual([...c.books.get('art')],['manual']);
+  assert.deepEqual(trainingRecipes(c,'clay'),[later]);
+  assert.deepEqual(trainingRecipes(c,'glaze'),[early,later]);
+  assert.deepEqual(trainingRecipes(c,'glaze','',true),[later,early]);
+  assert.deepEqual(trainingRecipes(c,'glaze','Clay'),[early,later]);
+  for(const query of ['dust',' KILN '])assert.deepEqual(trainingRecipes(c,'glaze',query),[later]);
+  assert.deepEqual(trainingRecipes(c,'glaze','missing'),[]);
+});
 
 test('skills nest recursively in root and unlock order even when input is shuffled',()=>{
   const c=indexCrafting({skills:{

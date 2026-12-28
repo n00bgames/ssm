@@ -87,6 +87,19 @@ def compile_catalog(root):
             seen.add(key)
             key = skills[key]["parent"]
 
+    # Older snapshots can omit Activities. An outcome check alone does not
+    # establish that performing the activity awards experience.
+    if any((root / "staticdata/repositories/Activities/entries").glob("*.json")):
+        activities = defaultdict(set)
+        for _, entry in records(root, "Activities", removed):
+            target = (entry.get("ActivityCharacterOutcomes") or {}).get("ImpactedBySkill")
+            info = entry.get("ActivityInfo") or {}
+            name = info.get("Name") or info.get("Verb")
+            if target in skills and name:
+                activities[target].add(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name.strip()))
+        for key, names in activities.items():
+            skills[key]["activities"] = sorted(names, key=str.casefold)
+
     tags = defaultdict(list)
     items = catalog["items"]
     for key, entry in records(root, "GameType", removed):
@@ -107,6 +120,9 @@ def compile_catalog(root):
                     lifespan=entry.get("ItemAging", {}).get("LifespanSimDays"))
         if category == "Machines" or "Production" in entry:
             item["machine"] = True
+        treatment = (entry.get("RemedyTreatmentOutcomes") or {}).get("ImpactedBySkill")
+        if treatment in skills:
+            item["treatmentSkill"] = treatment
         book = entry.get("BookEducationOutcomes", {})
         if book.get("TargetSkill") in skills:
             item["book"] = dict(skill=book["TargetSkill"], low=book.get("MinLevelToUseBook"),
@@ -119,6 +135,7 @@ def compile_catalog(root):
         recipe = entry["Schematic"]
         timing = recipe.get("Process", {}).get("CraftingTime", {})
         skill = entry.get("SchematicProductionSkillRequirement", {})
+        training = entry.get("SchematicProductionSkillXPContribution") or {}
         inputs = [[x["Resource"], x["Amount"]] for x in recipe.get("Inputs", [])]
         outputs = [[x["Resource"], x["Amount"], x["Probability"]] for x in recipe["Outputs"]["OutputList"]]
         for resource, qty, *_ in inputs + outputs:
@@ -132,7 +149,7 @@ def compile_catalog(root):
             machines=machines, unresolved=[tag for tag in stations if not tags[tag]],
             manual=timing.get("ManualTimeInSeconds"), auto=timing.get("AutoTimeInSeconds"),
             skill=skill.get("Skill"), level=skill.get("Level"),
-            trains=entry.get("SchematicProductionSkillXPContribution", {}).get("TrainedSkills", [])))
+            trains=training.get("TrainedSkills") or [], xpMultiplier=training.get("ExperienceMultiplier")))
     catalog["_artwork"] = artwork.payload
     return catalog
 

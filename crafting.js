@@ -4,6 +4,7 @@
 function indexCrafting(data){
   const items=new Map(Object.entries(data.items)), skills=new Map(Object.entries(data.skills));
   const made=new Map(), used=new Map(), machines=new Map(), unlocks=new Map(), books=new Map();
+  const training=new Map(),remedies=new Map();
   function add(map,key,value){
     if(!map.has(key))map.set(key,new Set());
     map.get(key).add(value);
@@ -13,8 +14,14 @@ function indexCrafting(data){
     for(const [key] of recipe.inputs)add(used,key,recipe);
     for(const key of recipe.machines)add(machines,key,recipe);
     if(recipe.skill)add(unlocks,recipe.skill,recipe);
+    if(recipe.xpMultiplier==null||recipe.xpMultiplier>0){
+      for(const key of recipe.trains||[])if(skills.has(key))add(training,key,recipe);
+    }
   }
-  for(const [key,item] of items)if(item.book)add(books,item.book.skill,key);
+  for(const [key,item] of items){
+    if(item.book)add(books,item.book.skill,key);
+    if(item.treatmentSkill)add(remedies,item.treatmentSkill,key);
+  }
   const names=new Map();
   for(const [key,skill] of skills){
     const name=skillName(skill.name);
@@ -23,7 +30,20 @@ function indexCrafting(data){
   const linked=new Set([...unlocks.keys(),...books.keys()]);
   for(const r of data.recipes)for(const key of r.trains||[])linked.add(key);
   const tree=skillTree(skills,linked);
-  return {items,skills,names,tree,made,used,machines,unlocks,books,version:data.version,count:data.recipes.length};
+  return {items,skills,names,tree,made,used,machines,unlocks,training,remedies,books,version:data.version,count:data.recipes.length};
+}
+
+// A recipe can require one specialty and train several different skills.
+function trainingRecipes(c,key,query='',bonusFirst=false){
+  const q=query.trim().toLowerCase();
+  const name=id=>c.items.get(id)?.name||'';
+  const rows=[...(c.training.get(key)||[])];
+  return rows.filter(r=>!q||[...r.outputs.map(([id])=>name(id)),...r.machines.map(name),
+    ...(r.unresolved||[]).map(s=>s.replaceAll('_',' ')),c.skills.get(r.skill)?.name]
+    .some(v=>v?.toLowerCase().includes(q)))
+    .sort((a,b)=>(bonusFirst?(b.xpMultiplier??0)-(a.xpMultiplier??0):0)||
+      (a.level??-1)-(b.level??-1)||(b.xpMultiplier??0)-(a.xpMultiplier??0)||
+      name(a.outputs[0][0]).localeCompare(name(b.outputs[0][0])));
 }
 
 // Keys identify nodes. Numeric IDs only determine display order within a tier.
@@ -129,7 +149,7 @@ function craftTime(seconds,runs){
   return [Math.floor(n/3600)+'h',Math.floor(n%3600/60)+'m',n%60+'s'].filter(v=>!/^0[hms]$/.test(v)).join(' ');
 }
 
-if(typeof module!=='undefined')module.exports={indexCrafting,skillPath,craftBatch,craftTime,profileSkill,skillLevels,matchRecipe};
+if(typeof module!=='undefined')module.exports={indexCrafting,trainingRecipes,skillPath,craftBatch,craftTime,profileSkill,skillLevels,matchRecipe};
 
 let pendingCatalog;
 async function getCrafting(){
@@ -196,6 +216,83 @@ const craftingPage=(()=>{
       for(const tag of r.unresolved)names.push(el('span',tag.replace(/^TAG_MACHINE_/,'').replaceAll('_',' ').toLowerCase()+' (model unknown)','muted'));
       return names.length?pieces(names,' or '):el('span','Not specified','muted');
     };
+    function improvement(){
+      const section=group(el('h3','How to improve '+record.name));
+      section.classList.add('skillTraining');
+      const tips=s=>(s.description||'').split(/\n\s*\n/).slice(1)
+        .filter(text=>/\b(train|training|XP|direct control)\b/i.test(text));
+      const notes=tips(record);
+      for(const text of notes)section.append(el('p',text));
+      // Some specialties describe a bonus to their parent in prose only.
+      for(const id of c.tree.children.get(key)||[]){
+        for(const text of tips(skills.get(id))){
+          if(text.toLowerCase().includes(record.name.toLowerCase()+' xp'))
+            section.append(line(skillLink(id),el('span',text)));
+        }
+      }
+      const guides=[...(books.get(key)||[])].sort((a,b)=>items.get(a).book.high-items.get(b).book.high);
+      const actions=record.activities||[],remedies=[...(c.remedies.get(key)||[])];
+      if(actions.length||remedies.length){
+        section.append(el('h4','Where this skill is used'));
+        if(actions.length)section.append(el('p',actions.join(' · ')));
+        if(remedies.length)section.append(line('Treatments using',pieces(remedies.map(id=>itemLink(id)))));
+        section.append(note('This skill affects these outcomes. The catalog does not confirm XP for each use.'));
+      }
+      if(guides.length){
+        section.append(el('h4','Training books'));
+        for(const id of guides){
+          const b=items.get(id).book;
+          section.append(line(b.low==null?'Up to level '+(b.high??'—'):'Levels '+b.low+'–'+(b.high??'—'),itemLink(id)));
+        }
+      }
+      const total=c.training.get(key)?.size||0;
+      if(!total){
+        if(!notes.length&&!guides.length&&!actions.length&&!remedies.length)
+          section.append(note('No training recipe, book or activity is linked to '+record.name+' in this catalog. Its XP source is unconfirmed.'));
+        else section.append(note('No recipe in this catalog explicitly awards '+record.name+' XP.'));
+        return section;
+      }
+      section.append(el('h4','Recipes that train this skill · '+count(total)),
+        note('Choose a product for ingredients and batch sizes. Each row shows the workstation and required skill. XP multipliers apply to the recipe.'));
+      const query=el('input'),sort=el('select'),table=el('div'),status=el('small');
+      query.type='search';query.placeholder='Product, workstation or skill';
+      query.setAttribute('aria-label','Search training recipes');
+      sort.setAttribute('aria-label','Sort training recipes');
+      option(sort,'level','Lowest required level first');
+      option(sort,'bonus','Highest XP multiplier first');
+      status.role='status';
+      const controls=row(query,sort);
+      controls.classList.add('trainingControls');
+      if(total>1)section.append(controls);
+      let rows,shown;
+      function more(){
+        const batch=rows.slice(shown,shown+10);
+        for(const r of batch){
+          const output=el('div'),requirement=el('div');
+          output.append(pieces(r.outputs.map(([id,n,p])=>{
+            const link=itemLink(id,n);
+            if(p!=null&&p!==100)link.append(' ('+p+'%)');
+            return link;
+          }),' + '),el('br'),where(r));
+          requirement.append(r.skill?skillLink(r.skill,r.level):el('small','No skill listed'));
+          if(r.xpMultiplier!=null)requirement.append(el('span',r.xpMultiplier+'× XP',r.xpMultiplier>1?'good':'muted'));
+          table.append(line(output,requirement));
+        }
+        shown+=batch.length;
+        next.hidden=shown>=rows.length;
+        status.textContent=!shown?'No training recipes match.':rows.length>10?'Showing '+shown+' of '+rows.length:'';
+      }
+      const next=button('Show more recipes',more);
+      function refresh(){
+        rows=trainingRecipes(c,key,query.value,sort.value==='bonus');
+        shown=0;table.replaceChildren();more();
+      }
+      query.oninput=sort.onchange=refresh;
+      const recipes=el('div',undefined,'trainingResults');
+      recipes.append(table,status,next);
+      section.append(recipes);refresh();
+      return section;
+    }
     function productList(title,recipes){
       const box=group(el('h3',title+' · '+recipes.length));
       const sorted=recipes.sort((a,b)=>(a.level??-1)-(b.level??-1)||
@@ -294,7 +391,8 @@ const craftingPage=(()=>{
         times.append(cell);
       }
       box.append(times);
-      if(r.trains.length)box.append(line('Trains',pieces(r.trains.map(s=>skillLink(s)))));
+      if(r.trains?.length&&r.xpMultiplier!==0)box.append(line('Trains'+(r.xpMultiplier!=null?' · '+r.xpMultiplier+'× XP':''),
+        pieces(r.trains.map(s=>skillLink(s)))));
       return box;
     }
     const isSkill=tab==='skills', record=(isSkill?skills:items).get(key);
@@ -317,22 +415,22 @@ const craftingPage=(()=>{
       if(record.bonus!=null)fact('Speed / level',Number((record.bonus*100).toFixed(3))+'%');
       content.append(facts,group(el('h3','Progression path'),path(key,goal)));
       if(!record.parent)content.append(note('No prerequisite listed.'));
+      content.append(improvement());
       const next=(c.tree.children.get(key)||[]).map(child=>[child,skills.get(child)]);
       if(next.length){
         const list=group(el('h3','Skills unlocked'));
         for(const [child,s] of next)list.append(line('Level '+(s.level??'—'),skillLink(child)));
         content.append(list);
       }
-      const guides=[...(books.get(key)||[])].sort((a,b)=>items.get(a).book.high-items.get(b).book.high);
-      if(guides.length){
-        const list=group(el('h3','Training books'));
-        for(const id of guides){
-          const b=items.get(id).book;
-          list.append(line(b.low==null?'Up to level '+(b.high??'—'):'Levels '+b.low+'–'+(b.high??'—'),itemLink(id)));
-        }
-        content.append(list);
+      if(unlocks.has(key)){
+        const required=el('details',undefined,'craftGroup');
+        required.append(el('summary','Recipes by required level · '+count(unlocks.get(key).size)));
+        required.ontoggle=()=>{
+          if(required.open&&required.children.length===1)
+            required.append(productList('Requires '+record.name,[...unlocks.get(key)]));
+        };
+        content.append(required);
       }
-      if(unlocks.has(key))content.append(productList('Recipes by required level',[...unlocks.get(key)]));
       else content.append(note('No recipes directly require this skill in this snapshot.'));
     }else{
       fact('Volume',record.volume);

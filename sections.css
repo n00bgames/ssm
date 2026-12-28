@@ -481,6 +481,20 @@
 .craftLine{padding:10px 0}
 .craftLine+.craftLine{border-top:1px solid var(--edge)}
 .craftLine>:first-child{color:var(--muted)}
+.skillTraining h4{margin:18px 0 6px;color:var(--text);font-size:16px}
+.trainingControls{margin:12px 0 4px}
+.trainingControls input{flex:1 1 215px;min-width:0}
+.trainingControls select{width:auto;max-width:100%}
+.trainingResults .craftLine{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,36%)}
+.trainingResults .craftLine>div:last-child{text-align:right}
+.trainingResults .craftLine>div:last-child span{display:block;font-size:13px;font-variant-numeric:tabular-nums}
+.trainingResults small:not(:empty){display:block;margin:8px 0}
+.trainingResults button[hidden]{display:none}
+@media(max-width:540px){
+  .trainingControls select{width:100%}
+  .trainingResults .craftLine{grid-template-columns:1fr}
+  .trainingResults .craftLine>div:last-child{display:flex;align-items:center;gap:8px;flex-wrap:wrap;text-align:left}
+}
 .craftRecipe{padding:16px;margin:12px 0;border-radius:12px;background:var(--field);border:1px solid var(--edge);font-size:14px;container-type:inline-size}
 .craftRoster{background:var(--panel);border-radius:10px;padding:12px 14px;margin:6px 0 12px;display:grid;gap:8px}
 .craftRoster .craftTop a,.craftRoster summary{font-size:13px}
