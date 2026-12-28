@@ -60,6 +60,26 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(json.loads((self.root / craft.FILENAME).read_bytes()),
                          {k: v for k, v in data.items() if k != "_artwork"})
 
+    def test_training_and_skill_checks_are_separate(self):
+        self.put("Activities", "base", Tags=["ABSTRACT"], ActivityInfo={"Name": "FoldPaper"},
+                 ActivityCharacterOutcomes={"ImpactedBySkill": "basics"})
+        for key in ("fold", "foldAgain"):
+            self.put("Activities", key, "base")
+        self.put("Activities", "old", "base", Tags=["ARCHIVED"], ActivityInfo={"Name": "Old"})
+        self.put("GameType", "wrap", ItemProperties={"Volume": 1}, Info={"Name": "Wrap"},
+                 RemedyTreatmentOutcomes={"ImpactedBySkill": "folding"})
+        self.put("Schematics", "practice", "parent",
+                 Schematic={"Outputs": {"OutputList": [{"Resource": "wrap", "Amount": 1, "Probability": 100}]}},
+                 SchematicProductionSkillXPContribution={"TrainedSkills": ["basics"], "ExperienceMultiplier": 1.3})
+        data = craft.compile_catalog(self.root)
+        self.assertEqual(data["skills"]["basics"]["activities"], ["Fold Paper"])
+        self.assertNotIn("activities", data["skills"]["folding"])
+        self.assertEqual(data["items"]["wrap"]["treatmentSkill"], "folding")
+        ordinary, practice = data["recipes"]
+        self.assertEqual((ordinary["trains"], ordinary["xpMultiplier"]), ([], None))
+        self.assertEqual((practice["skill"], practice["trains"], practice["xpMultiplier"]),
+                         ("folding", ["basics"], 1.3))
+
     def test_local_icon_by_inherited_name_and_content(self):
         self.put("GameType", "bench", Tags=["ABSTRACT"], Icon={"Default": "Test-Press"},
                  Info={"Name": "Press"}, ItemProperties={"Volume": 1})
