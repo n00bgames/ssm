@@ -47,11 +47,28 @@ def preview(db, data):
                                             (name,))] if kind == "business" and action == "entity" else []
     projects = [tuple(r) for r in db.execute("SELECT id,revision FROM society_projects WHERE entity=? ORDER BY id",
                                            (name,))] if kind == "society" and action == "entity" else []
+    government = None
+    if kind == "society" and action == "entity" and db.execute("SELECT 1 FROM governments WHERE entity=?", (name,)).fetchone():
+        def rows(sql):
+            return [tuple(r) for r in db.execute(sql, (name,))]
+        government = dict(
+            type=rows("SELECT type FROM governments WHERE entity=?"),
+            positions=rows("SELECT id,title,duties FROM government_positions WHERE entity=? ORDER BY id"),
+            departments=rows("SELECT id,name FROM departments WHERE entity=? ORDER BY id"),
+            assignments=rows("""SELECT m.id,m.department,m.position,j.job FROM departments d
+                JOIN department_members m ON d.id=m.department LEFT JOIN department_jobs j ON m.id=j.member
+                WHERE d.entity=? ORDER BY m.id,j.job"""),
+            reports=rows("""SELECT r.id,r.department FROM department_reports r
+                JOIN departments d ON d.id=r.department WHERE d.entity=? ORDER BY r.id"""))
+    market = list(r[0] for r in db.execute("SELECT id FROM market_imports WHERE entity=? ORDER BY id", (name,))) if kind == "society" and action == "entity" else []
     snapshot = [action, target, data.get("id"), imports, rules, links, goals, branches, projects, pending[0] if pending else None,
+                government, market,
                 listing[0] if listing else None,
                 hashlib.sha256(logo[0]).hexdigest() if logo else None]
     revision = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
-    return {"revision": revision, "confirm": selected, "imports": len(imports), "stockpiles": len(goals), "branches":len(branches),
+    return {"revision": revision, "confirm": selected, "imports": len(imports), "stockpiles": len(goals), "branches":len(branches), "market":len(market),
+            "government": {"departments": len(government["departments"]),
+                           "reports": len(government["reports"])} if government else None,
             "projects": len(projects), "rules": len(rules), "links": len(links), "logo": bool(logo or pending), "public": bool(listing)}
 
 
@@ -94,6 +111,8 @@ def remove(db, data, token):
                 db.execute("DELETE FROM society_logos WHERE entity=?", (name,))
                 db.execute("DELETE FROM stockpile_goals WHERE entity=?", (name,))
                 db.execute("DELETE FROM society_projects WHERE entity=?", (name,))
+                db.execute("DELETE FROM governments WHERE entity=?", (name,))
+                db.execute("DELETE FROM market_imports WHERE entity=?", (name,))
                 db.execute("UPDATE business_links SET society=NULL WHERE society=?", (name,))
             else:
                 db.execute("DELETE FROM business_logos WHERE entity=?", (name,))

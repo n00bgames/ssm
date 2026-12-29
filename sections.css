@@ -545,7 +545,25 @@ dialog.interestScan{width:min(1000px,96vw);overflow-wrap:anywhere}
 #deleteDialog{width:min(500px,96vw);overflow-wrap:anywhere}
 #deleteDialog .row{justify-content:flex-end}
 #deleteDialog .danger{color:var(--bg);background:var(--loss);border-color:var(--loss)}
-#sections{display:flex;flex-wrap:wrap;gap:0 clamp(16px,3.2vw,54px);max-width:1500px;margin:auto;padding:0 4vw;position:relative}
+#sections{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 clamp(10px,1.2vw,24px);max-width:1500px;margin:auto;padding:0 4vw;position:relative}
+:is(#government,#departments,#market)>.row{align-items:center;margin-bottom:18px}
+:is(#government,#departments,#market)>.row h2,.civicPanel .row h3{margin:0}
+.civicPanel .row{margin:12px 0}
+.civicPanel label{min-width:0}
+.civicPanel .row button{min-height:38px}
+.civicPanel select,.civicPanel input{width:100%}
+.civicRecord,.civicForm{margin-top:18px;padding-top:12px;border-top:1px solid var(--edge);overflow-wrap:anywhere}
+.civicForm{display:grid;gap:12px}
+.civicForm textarea{resize:vertical}
+.civicDuties{white-space:pre-wrap}
+.civicPanel .cards{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));margin-top:14px}
+.civicPanel details{margin:14px 0}
+.civicPanel .tablewrap{max-height:410px;overflow:auto}
+#market .tablewrap button{min-height:30px;font-size:13px}
+#market h3{margin-top:12px}
+#market .marketInfo{border-left:3px solid var(--sun);padding-left:12px}
+.civicPanel small[role=status]{color:var(--gain)}
+@media(max-width:650px){.civicPanel .row label{flex-basis:100%}.civicPanel .row button{max-width:100%}}
 .craftTop,.craftLine,.craftTabs,.craftFacts,.craftTimes{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
 .craftTop,.craftLine{justify-content:space-between}
 .craftTop h2,.craftTop h3{margin:0}
