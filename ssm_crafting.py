@@ -87,18 +87,37 @@ def compile_catalog(root):
             seen.add(key)
             key = skills[key]["parent"]
 
+    def add_check(outcome, **source):
+        # Outcome checks, training XP and prerequisites are independent links.
+        outcome = outcome or {}
+        skill = skills.get(outcome.get("ImpactedBySkill"))
+        stats = [outcome.get(f"ImpactedByStat{i}") for i in (1, 2)]
+        if skill and any(stats):
+            skill.setdefault("checks", []).append(dict(stats=list(dict.fromkeys(filter(None, stats))), **source))
+
     # Older snapshots can omit Activities. An outcome check alone does not
     # establish that performing the activity awards experience.
     if any((root / "staticdata/repositories/Activities/entries").glob("*.json")):
         activities = defaultdict(set)
+        tagged = defaultdict(set)
         for _, entry in records(root, "Activities", removed):
             target = (entry.get("ActivityCharacterOutcomes") or {}).get("ImpactedBySkill")
             info = entry.get("ActivityInfo") or {}
             name = info.get("Name") or info.get("Verb")
-            if target in skills and name:
-                activities[target].add(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name.strip()))
+            if not name:
+                continue
+            name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name.strip())
+            for tag in (entry.get("ActivityTagsInfo") or {}).get("Tags", []):
+                if tag.startswith("AT_INTR_"):
+                    tagged[tag.removeprefix("AT_INTR_").replace("_", " ").title()].add(name)
+            if target in skills:
+                activities[target].add(name)
+                add_check(entry["ActivityCharacterOutcomes"], activity=name)
         for key, names in activities.items():
             skills[key]["activities"] = sorted(names, key=str.casefold)
+        if tagged:
+            catalog["interestActivities"] = {key: sorted(names, key=str.casefold)
+                                             for key, names in sorted(tagged.items())}
 
     tags = defaultdict(list)
     items = catalog["items"]
@@ -123,6 +142,7 @@ def compile_catalog(root):
         treatment = (entry.get("RemedyTreatmentOutcomes") or {}).get("ImpactedBySkill")
         if treatment in skills:
             item["treatmentSkill"] = treatment
+            add_check(entry["RemedyTreatmentOutcomes"], treatment=key)
         book = entry.get("BookEducationOutcomes", {})
         if book.get("TargetSkill") in skills:
             item["book"] = dict(skill=book["TargetSkill"], low=book.get("MinLevelToUseBook"),
@@ -145,11 +165,39 @@ def compile_catalog(root):
         machines = sorted({m for tag in stations for m in tags[tag]})
         for m in machines:
             items[m]["machine"] = True
+        add_check(entry.get("SchematicActivityOutcomes"), recipe=len(catalog["recipes"]))
         catalog["recipes"].append(dict(id=entry["UniqueId"], inputs=inputs, outputs=outputs,
             machines=machines, unresolved=[tag for tag in stations if not tags[tag]],
             manual=timing.get("ManualTimeInSeconds"), auto=timing.get("AutoTimeInSeconds"),
             skill=skill.get("Skill"), level=skill.get("Level"),
             trains=training.get("TrainedSkills") or [], xpMultiplier=training.get("ExperienceMultiplier")))
+    # Optional player observations live separately from the extracted files.
+    # Publish only the displayed names, links and concise effects to members.
+    notes = root / "planner-interests.json"
+    if notes.is_file():
+        interests = {}
+        for name, group in json.loads(notes.read_text(encoding="utf-8-sig")).items():
+            perks = group["perks"]
+            links = group["skills"]
+            if (not isinstance(links, list) or not isinstance(perks, dict)
+                    or any(not isinstance(s, str) or not s.strip() or len(s) > 100
+                           for s in [name, *links, *perks])
+                    or any(not isinstance(effect, str) or len(effect) > 256 for effect in perks.values())):
+                raise ValueError("Invalid interest or perk in planner-interests.json")
+            interests[name] = dict(skills=links, perks=perks)
+            if "contributors" in group:
+                tasks = group["contributors"]
+                if not isinstance(tasks, list) or any(not isinstance(t, str) or not t.strip()
+                                                      or len(t) > 256 for t in tasks):
+                    raise ValueError("Invalid contributing activities")
+                interests[name]["contributors"] = list(dict.fromkeys(t.strip() for t in tasks))
+                if "variants" in group:
+                    variants = group["variants"]
+                    if not isinstance(variants, dict) or any(
+                            task not in tasks or type(n) is not int or n < 2 for task, n in variants.items()):
+                        raise ValueError("Invalid contributor variant count")
+                    interests[name]["variants"] = variants
+        catalog["interests"] = interests
     catalog["_artwork"] = artwork.payload
     return catalog
 

@@ -30,7 +30,9 @@ function indexCrafting(data){
   const linked=new Set([...unlocks.keys(),...books.keys()]);
   for(const r of data.recipes)for(const key of r.trains||[])linked.add(key);
   const tree=skillTree(skills,linked);
-  return {items,skills,names,tree,made,used,machines,unlocks,training,remedies,books,version:data.version,count:data.recipes.length};
+  return {items,skills,names,tree,made,used,machines,unlocks,training,remedies,books,recipes:data.recipes,
+    interests:new Map(Object.entries(data.interests||{})),interestActivities:new Map(Object.entries(data.interestActivities||{})),
+    version:data.version,count:data.recipes.length};
 }
 
 // A recipe can require one specialty and train several different skills.

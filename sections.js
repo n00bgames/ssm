@@ -739,6 +739,10 @@ function exportProfile(s){
 }
 function roster(query){
   const page=$('seedlings'), grid=el('div',undefined,'directoryGrid');
+  if(!demoMode&&query.has('planner')){
+    const selected=profiles.seedlings.find(s=>String(s.id)===query.get('planner'));
+    return seedlingPlanner.open(page,profileCatalog,profiles.seedlings,selected);
+  }
   const expanded=new Set([...page.querySelectorAll('.profileSchedule[open]')].map(d=>d.dataset.seedling));
   const input=el('input');input.type='file';input.accept='.json,application/json';
   input.onchange=async()=>{
@@ -756,7 +760,7 @@ function roster(query){
     'Use Export JSON on a Seedling in SSM. Choosing that file here immediately creates a new private profile. Add the portrait separately.',
     'SSM profile JSON up to 128 KiB. The file includes Cultivator and business names.');
   transfer.append(button('Import SSM profile (.json)',()=>input.click()));
-  page.replaceChildren(el('h2','Seedlings'),row(add),transfer);
+  page.replaceChildren(el('h2','Seedlings'),row(add,link('Seedling planner →','seedlings?planner=new','more')),transfer);
   if(demoMode)page.replaceChildren(el('h2','Example Seedlings'),note('Expand Schedules to explore each Seedling’s week.'));
   const owned=profiles.businesses.filter(b=>b.mine);
   const businessList=el('div');
@@ -838,7 +842,7 @@ function roster(query){
     }
     if(p.notes)card.append(el('p',p.notes,'message'));
     if(demoMode){grid.append(card);continue}
-    const actions=row(button('Edit',()=>editSeedling(s),'primary'),
+    const actions=row(button('Edit',()=>editSeedling(s),'primary'),link('Plan','seedlings?planner='+s.id,'more'),
       button('Schedule',()=>editSeedling(s,null,true)),button('Export JSON',()=>exportProfile(s)));
     if(s.portrait)actions.append(button('Submit as user image',async()=>{
       const response=await fetch(picture('seedling',{id:s.id}));
@@ -1023,6 +1027,7 @@ function skillSection(entries,catalog,profile){
         reveal(entry.skillKey);
       }
       requirements();
+      box.dispatchEvent(new Event('change',{bubbles:true}));
     },catalog);
   }
   const toolbar=el('div',undefined,'skillTools');
@@ -1090,7 +1095,7 @@ function groupEditor(key,fields,entries,profile){
       return Object.fromEntries(fields.map((field,i)=>[field,controls[i].value]));
     });
   }
-  return {box,collect};
+  return {box,collect,add};
 }
 function toBase64(file){
   return new Promise((resolve,reject)=>{

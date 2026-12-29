@@ -212,6 +212,16 @@ Enter the **total target** you want on hand. SSM subtracts existing finished uni
 
 From **Stockpiles**, open a watched item below target and choose **Plan restock** to carry over the source and total target. This shortcut requires a current reading and a unique catalog match with a recipe. In the demo, Willow Basin has two of the five Basin Teas it wants. Its Pressed Leaf and Willow Bud stock leaves seven more buds to gather.
 
+### Seedling planner
+
+Open **Seedlings → Seedling planner** for a new build, or choose **Plan** on a saved Seedling. To test a file, choose **Export JSON** on the Seedling card, then **Start → Import profile or plan** in the planner. Use **Skills & perks → Scan skills** to review in-game screenshots. Profiles omit base stats, so enter them separately if known. Use **Review → Save plan JSON** to keep a local copy before leaving. Reopen this file in the planner. It cannot overwrite a roster profile.
+
+The planner accepts single SSM profiles and plans up to 512 KiB in the browser. It keeps only the name, skills, earned perks, base stats, interests and target. Protect these files as personal data. There is no verified direct game JSON import.
+
+SSM estimates fit using recorded skill levels and the stats checked by activities, treatments and recipes. Each recommended build spends 18 physical and 18 mental points. The target of six for frequently checked stats is a planning assumption. Select a vocation for the evidence, prerequisites and training recipes. Interests and perk effects are reference notes. The game decides actual outcomes.
+
+Hosts can optionally supply player observations alongside the extracted data in `game_data/planner-interests.json`. For example, `{"Origami":{"skills":["Folding"],"perks":{"Crisp":"Sharper folds"}}}` links a fictional interest to a skill by display name. Only include information suitable for signed-in users. Rebuild the catalog after changes.
+
 ### Installing the game catalog
 
 The repository and Docker image exclude SEED game data and artwork. Visit [TacoSeed’s SEED Tools](https://seed.tacobuild.com/) for game information and data access. The [Game Data API reference](https://seed.tacobuild.com/resource/api) describes TacoSeed’s separate, key-based API. SSM currently imports the extracted files shared by TacoSeed and does not call the API.
