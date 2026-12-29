@@ -113,6 +113,36 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(next(p["note"] for p in team if p["id"]=="mara"), memo["note"])
         self.request(path, self.host, {"decision":"publish", "id":1}, 400)
 
+    def test_reviewed_interest_notes_are_host_only_and_survive_catalog_refresh(self):
+        self.create()
+        url = "/api/admin/interests"
+        source = self.path.with_name("crafting-catalog.json")
+        source.write_text(json.dumps({"version": "example", "interests": {"Baking": {"perks": {}}}}))
+        body = dict(name="Paper", revision=0, skills=[], perks=[
+            dict(name="Tiny Folds", effect="Smaller sheets", description="Fine pleats.")],
+            activities=[dict(name="Produce Sheet", count=2)])
+        self.request(url, self.user, body, 403)
+        self.request(url+"/scan", self.user, b"bad", 403)
+        self.request(url+"/scan", self.host, b"bad", 400)
+        self.assertNotIn("Paper", self.request("/api/crafting", self.user)["interests"])
+        self.assertEqual(self.request(url, self.host, body)["revision"], 1)
+        self.request(url, self.host, body, 400)
+        body["revision"] = 1
+        self.request(url, self.host, dict(body, name="paper"), 400)
+        self.request(url, self.host, dict(body, activities=body["activities"]*2), 400)
+        self.request(url, self.host, dict(body, activities=[dict(name="Fold", count=False)]), 400)
+        self.request(url, self.host, dict(body, perks=[], activities=[]), 400)
+        first = self.request("/api/crafting", self.user)
+        self.assertIn("Baking", first["interests"])
+        source.write_text(json.dumps({"version": "example2"}))
+        updated = self.request("/api/crafting", self.user)
+        self.assertEqual(updated["interestRevisions"]["Paper"], 1)
+        group = updated["interests"]["Paper"]
+        self.assertEqual(group["descriptions"]["Tiny Folds"], "Fine pleats.")
+        self.assertEqual(group["variants"]["Produce Sheet"], 2)
+        self.assertNotIn("Paper", self.request("/demo/api/crafting").get("interests", {}))
+        self.assertEqual(self.request(url, self.host, body)["revision"], 2)
+
     def test_crafting_access_and_demo_isolation(self):
         self.create()
         self.request("/api/crafting", status=401)

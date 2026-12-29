@@ -31,6 +31,7 @@ function indexCrafting(data){
   for(const r of data.recipes)for(const key of r.trains||[])linked.add(key);
   const tree=skillTree(skills,linked);
   return {items,skills,names,tree,made,used,machines,unlocks,training,remedies,books,recipes:data.recipes,
+    interestRevisions:new Map(Object.entries(data.interestRevisions||{})),
     interests:new Map(Object.entries(data.interests||{})),interestActivities:new Map(Object.entries(data.interestActivities||{})),
     version:data.version,count:data.recipes.length};
 }

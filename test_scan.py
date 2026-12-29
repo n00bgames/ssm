@@ -4,9 +4,25 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 
 import ssm_scan
+import ssm_interests
 
 
 class ScanTests(unittest.TestCase):
+    def test_interest_panel_separates_title_bonus_and_prose(self):
+        words = [(90, 10, 20, 32, "Hy"), (80, 65, 50, 23, "Tiny"), (138, 67, 50, 20, "Folds"),
+                 (50, 110, 60, 16, "Saves"), (115, 110, 32, 15, "10%"), (80, 134, 30, 16, "time"),
+                 (12, 180, 70, 16, "Effects"), (15, 220, 90, 17, "Fold.")]
+        self.assertEqual(ssm_interests.parse(words, "auto")["perks"],
+                         [dict(name="Tiny Folds", effect="Saves 10% time", description="Fold.")])
+
+    def test_contributor_chips_and_perk_tiles(self):
+        row = [(30, 20, 70, 18, "Produce"), (108, 22, 55, 16, "Paper"),
+               (220, 22, 52, 17, "Cut"), (280, 21, 60, 16, "Paper")]
+        self.assertEqual(ssm_interests.parse(row, "activities")["activities"], ["Produce Paper","Cut Paper"])
+        self.assertEqual([x["name"] for x in ssm_interests.parse(row, "grid")["perks"]],
+                         ["Produce Paper", "Cut Paper"])
+        self.assertFalse(ssm_interests.parse(row, "detail")["perks"])
+
     def test_only_white_level_badges(self):
         image = Image.new("RGB", (610, 200), "#393633")
         draw = ImageDraw.Draw(image)

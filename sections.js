@@ -761,6 +761,7 @@ function roster(query){
     'SSM profile JSON up to 128 KiB. The file includes Cultivator and business names.');
   transfer.append(button('Import SSM profile (.json)',()=>input.click()));
   page.replaceChildren(el('h2','Seedlings'),row(add,link('Seedling planner →','seedlings?planner=new','more')),transfer);
+  if(host&&!demoMode&&profileCatalog)add.parentNode.append(button('Scan interests',()=>interestScanner.open(profileCatalog)));
   if(demoMode)page.replaceChildren(el('h2','Example Seedlings'),note('Expand Schedules to explore each Seedling’s week.'));
   const owned=profiles.businesses.filter(b=>b.mine);
   const businessList=el('div');
