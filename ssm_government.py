@@ -28,6 +28,15 @@ def initialize(db):
             CHECK((seedling IS NULL) != (cultivator IS NULL)),
             UNIQUE(department,seedling), UNIQUE(department,owner,cultivator));
         CREATE INDEX IF NOT EXISTS department_owners ON department_members(owner,department);
+        CREATE TABLE IF NOT EXISTS department_positions(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            department INTEGER NOT NULL REFERENCES departments ON DELETE CASCADE,
+            title TEXT NOT NULL COLLATE NOCASE, duties TEXT NOT NULL, UNIQUE(department,title));
+        CREATE TABLE IF NOT EXISTS department_appointments(
+            member INTEGER PRIMARY KEY REFERENCES department_members ON DELETE CASCADE,
+            position INTEGER NOT NULL REFERENCES department_positions ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS department_managers(
+            member INTEGER PRIMARY KEY REFERENCES department_members ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS department_jobs(
             member INTEGER NOT NULL REFERENCES department_members ON DELETE CASCADE,
             job INTEGER NOT NULL REFERENCES personal_jobs ON DELETE CASCADE, PRIMARY KEY(member,job));
@@ -104,18 +113,26 @@ def read(db, user, query):
     record = db.execute("SELECT type FROM governments WHERE entity=?", (entity,)).fetchone()
     positions = [dict(r) for r in db.execute(
         "SELECT id,title,duties FROM government_positions WHERE entity=? ORDER BY title", (entity,))]
-    departments = [dict(r, members=[], finance=scope["manage"]) for r in db.execute(
+    departments = [dict(r, members=[], positions=[], managePositions=scope["manage"], finance=scope["manage"]) for r in db.execute(
         "SELECT id,name FROM departments WHERE entity=? ORDER BY name", (entity,))]
     by_id = {d["id"]: d for d in departments}
+    for row in db.execute("""SELECT p.department,p.id,p.title,p.duties FROM department_positions p
+            JOIN departments d ON d.id=p.department WHERE d.entity=? ORDER BY p.title""", (entity,)):
+        by_id[row["department"]]["positions"].append(dict(row))
     for row in db.execute("""SELECT m.id,m.department,m.position,m.owner=? AS mine,
+            a.position AS departmentPosition, g.member IS NOT NULL AS manager,
             coalesce(m.cultivator,json_extract(s.profile,'$.name')) AS name,
             m.cultivator IS NOT NULL AS cultivator
             FROM department_members m JOIN departments d ON d.id=m.department
+            LEFT JOIN department_appointments a ON a.member=m.id
+            LEFT JOIN department_managers g ON g.member=m.id
             LEFT JOIN seedlings s ON m.seedling=s.id WHERE d.entity=? ORDER BY name""", (user["id"], entity)):
         member = dict(row)
         target = by_id[row["department"]]
         if row["mine"]:
             target["finance"] = True
+            if row["manager"]:
+                target["managePositions"] = True
         member["jobs"] = [dict(j) for j in db.execute("""SELECT j.title,j.business,
                 CASE WHEN j.owner=? THEN j.id END AS id FROM department_jobs x
                 JOIN personal_jobs j ON x.job=j.id WHERE x.member=? ORDER BY j.title""",
@@ -123,6 +140,51 @@ def read(db, user, query):
         target["members"].append(member)
     return dict(**scope, type=record[0] if record else "", positions=positions, departments=departments,
                 candidates=list(candidates(db, user, entity)) if scope["manage"] else [])
+
+
+def set_local_position(db, dept, member, position):
+    if position is None:
+        db.execute("DELETE FROM department_appointments WHERE member=?", (member,))
+        return
+    if type(position) is not int or not db.execute(
+            "SELECT 1 FROM department_positions WHERE id=? AND department=?", (position, dept)).fetchone():
+        raise ValueError("Choose a position from this department.")
+    db.execute("""INSERT INTO department_appointments(member,position) VALUES(?,?)
+                  ON CONFLICT(member) DO UPDATE SET position=excluded.position""", (member, position))
+
+
+def change_department(db, user, scope, data, key):
+    # Management is explicitly granted on a membership. Titles never confer access.
+    dept = department(db, scope, data["department"])
+    action = data["action"]
+    if not scope["manage"]:
+        if action == "manager" or not db.execute("""SELECT 1 FROM department_managers g
+                JOIN department_members m ON g.member=m.id WHERE m.department=? AND m.owner=?""",
+                (dept, user["id"])).fetchone():
+            raise auth.AuthError()
+    if action in ("manager", "appointDepartment"):
+        if not db.execute("SELECT 1 FROM department_members WHERE department=? AND id=?", (dept, key)).fetchone():
+            raise auth.AuthError("Member unavailable.", 404)
+        if action == "appointDepartment":
+            set_local_position(db, dept, key, data["departmentPosition"])
+        elif type(data.get("enabled")) is not bool:
+            raise ValueError("Choose whether to grant manager access.")
+        elif data["enabled"]:
+            db.execute("INSERT OR IGNORE INTO department_managers(member) VALUES(?)", (key,))
+        else:
+            db.execute("DELETE FROM department_managers WHERE member=?", (key,))
+        return {"ok": True}
+    if action == "removeDepartmentPosition":
+        result = db.execute("DELETE FROM department_positions WHERE department=? AND id=?", (dept, key))
+    else:
+        args = (field(data["title"], 150, True), field(data.get("duties", ""), 5000), dept)
+        if key is None:
+            key = db.execute("INSERT INTO department_positions(title,duties,department) VALUES(?,?,?)", args).lastrowid
+            return {"ok": True, "id": key}
+        result = db.execute("UPDATE department_positions SET title=?,duties=? WHERE department=? AND id=?", (*args, key))
+    if not result.rowcount:
+        raise auth.AuthError("Department position unavailable.", 404)
+    return {"ok": True, "id": key}
 
 
 def change(db, user, data):
@@ -142,6 +204,11 @@ def change(db, user, data):
         else:
             db.execute("DELETE FROM department_jobs WHERE member=? AND job=?", (key, job))
         return {"ok": True}
+    if action in ("departmentPosition", "removeDepartmentPosition", "appointDepartment", "manager"):
+        try:
+            return change_department(db, user, scope, data, key)
+        except sqlite3.IntegrityError:
+            raise ValueError("This department already has a position with that title.") from None
     if not scope["manage"]:
         raise auth.AuthError()
     if action == "type":
@@ -177,6 +244,8 @@ def change(db, user, data):
                     raise ValueError("Select an available Seedling or Cultivator.")
                 result = db.execute("""INSERT INTO department_members(department,position,owner,seedling,cultivator)
                             VALUES(?,?,?,?,?)""", (dept, pos, person["owner"], person.get("seedling"), person.get("cultivator")))
+                if data.get("departmentPosition") is not None:
+                    set_local_position(db, dept, result.lastrowid, data["departmentPosition"])
             else:
                 result = db.execute("""UPDATE department_members SET position=? WHERE id=? AND
                         department IN (SELECT id FROM departments WHERE entity=?)""", (pos, key, entity))
@@ -188,8 +257,9 @@ def change(db, user, data):
         elif action == "removeDepartment":
             department(db, scope, key)
             if db.execute("""SELECT 1 FROM department_members WHERE department=?
-                          UNION ALL SELECT 1 FROM department_reports WHERE department=?""", (key, key)).fetchone():
-                raise ValueError("Only empty departments without finance imports can be removed.")
+                          UNION ALL SELECT 1 FROM department_reports WHERE department=?
+                          UNION ALL SELECT 1 FROM department_positions WHERE department=?""", (key, key, key)).fetchone():
+                raise ValueError("Only departments without members, positions or finance imports can be removed.")
             result = db.execute("DELETE FROM departments WHERE id=? AND entity=?", (key, entity))
         else:
             raise ValueError("Unknown government action.")

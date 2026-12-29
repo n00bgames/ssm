@@ -30,6 +30,41 @@ async function governmentPage(id,section,params){
   function text(value='',hint='',max=150){
     const input=el('input');input.maxLength=max;input.value=value;input.placeholder=hint;return input;
   }
+  function showPositions(department){
+    const local=!!department,canEdit=local?department.managePositions:manage;
+    const list=local?department.positions:positions;
+    const offices=panel(local?'Department positions':'Positions & duties');
+    const scope=local?{department:department.id}:{};
+    if(local)offices.append(note('These positions belong to '+department.name+'. Members can also hold a government position.'));
+    function edit(position={}){
+      const title=text(position.title,local?'e.g. Shift supervisor':'e.g. Health Minister'),duties=el('textarea');
+      duties.maxLength=5000;duties.rows=4;duties.value=position.duties||'';
+      duties.placeholder='Enter one responsibility per line.';
+      const form=el('div',undefined,'civicForm');
+      form.append(labeled('Position title',title),labeled(local?'Duties (optional)':'Duties',duties),
+        row(button('Cancel',()=>form.remove()),button('Save position',()=>act(local?'departmentPosition':'position',
+          {...scope,id:position.id,title:title.value,duties:duties.value}),'primary')));
+      offices.querySelector('.civicForm')?.remove();offices.children[0].after(form);title.focus();
+    }
+    if(canEdit)offices.append(button('Add position',()=>edit(),'primary'));
+    if(!list.length)offices.append(note('No positions yet.'));
+    for(const p of list){
+      const detail=el('article',undefined,'civicRecord'),line=row(el('h3',p.title,'grow'));
+      if(canEdit)line.append(button('Edit',()=>edit(p)),button('Remove',()=>{
+        if(confirm('Remove “'+p.title+'”? Members will keep their assignments and linked jobs.'))
+          return act(local?'removeDepartmentPosition':'removePosition',{...scope,id:p.id});
+      },'bad'));
+      detail.append(line);
+      if(p.duties)detail.append(el('p',p.duties,'civicDuties'));
+      const holders=local?department.members.filter(m=>m.departmentPosition===p.id):
+        departments.flatMap(d=>d.members.filter(m=>m.position===p.id).map(m=>[m,d]));
+      if(local&&holders.length)detail.append(note(holders.map(m=>m.name).join(' · ')));
+      if(!local)for(const [m,d] of holders)detail.append(link(m.name+' · '+d.name,url('departments',{department:d.id}),'entry'));
+      if(!holders.length)detail.append(note('Vacant'));
+      offices.append(detail);
+    }
+    if(!local)offices.append(link('Manage departments and appointments →',url('departments'),'more'));
+  }
   if(gov){
     const box=panel('Government type');
     if(manage){
@@ -37,31 +72,7 @@ async function governmentPage(id,section,params){
       box.append(row(labeled('Type',type),button('Save type',()=>act('type',{type:type.value}),'primary')));
     }else box.append(note(data.type||'No government configured yet.'));
     if(!data.type){if(manage)box.append(note('Save a type to create positions and departments.'));return}
-    const offices=panel('Positions & duties');
-    function edit(position={}){
-      const title=text(position.title,'e.g. Health Minister'),duties=el('textarea');
-      duties.maxLength=5000;duties.rows=4;duties.value=position.duties||'';
-      duties.placeholder='Enter one responsibility per line.';
-      const form=el('div',undefined,'civicForm');
-      form.append(labeled('Position title',title),labeled('Duties',duties),
-        row(button('Cancel',()=>form.remove()),button('Save position',()=>act('position',
-          {id:position.id,title:title.value,duties:duties.value}),'primary')));
-      offices.querySelector('.civicForm')?.remove();offices.children[0].after(form);title.focus();
-    }
-    if(manage)offices.append(button('Add position',()=>edit(),'primary'));
-    if(!positions.length)offices.append(note('No positions yet.'));
-    for(const p of positions){
-      const detail=el('article',undefined,'civicRecord'),line=row(el('h3',p.title,'grow'));
-      if(manage)line.append(button('Edit',()=>edit(p)),button('Remove',()=>{
-        if(confirm('Remove this position? Its holders will stay in their departments.'))return act('removePosition',{id:p.id});
-      },'bad'));
-      detail.append(line,el('p',p.duties,'civicDuties'));
-      const holders=departments.flatMap(d=>d.members.filter(m=>m.position===p.id).map(m=>[m,d]));
-      for(const [m,d] of holders)detail.append(link(m.name+' · '+d.name,url('departments',{department:d.id}),'entry'));
-      if(!holders.length)detail.append(note('Vacant'));
-      offices.append(detail);
-    }
-    offices.append(link('Manage departments and appointments →',url('departments'),'more'));
+    showPositions();
     return;
   }
   if(!data.type){page.append(note('Set a government type before adding departments.'),link('Open Government',url('government'),'more'));return}
@@ -83,23 +94,27 @@ async function governmentPage(id,section,params){
     box.append(row(labeled('New department',name),button('Add department',()=>act('department',{name:name.value}),'primary')));
   }
   if(!selected)return;
+  showPositions(selected);
   const dept=selected.id,staff=panel(selected.name+' · Members');
-  function positionSelect(value){
+  function positionSelect(value,choices=positions){
     const list=el('select');
     option(list,'','No position');
-    for(const p of positions)option(list,p.id,p.title);
+    for(const p of choices)option(list,p.id,p.title);
     list.value=value||'';return list;
   }
   if(manage){
-    const person=el('select'),position=positionSelect();
+    const person=el('select'),position=positionSelect(),local=positionSelect(null,selected.positions);
     option(person,'','Choose a Seedling or Cultivator');
     data.candidates.forEach((p,i)=>option(person,i,p.name+(p.parent?' · '+p.parent:'')+
       (p.seedling?' · Seedling':' · Cultivator')+' · '+p.account));
-    staff.append(row(labeled('Seedling or Cultivator',person),labeled('Position',position),button('Assign',()=>{
+    staff.append(row(labeled('Seedling or Cultivator',person),labeled('Government position',position),
+      labeled('Department position',local),button('Assign',()=>{
       const p=data.candidates[person.value];
       if(!p)throw Error('Select a Seedling or Cultivator.');
-      return act('assign',{department:dept,owner:p.owner,seedling:p.seedling,cultivator:p.cultivator,position:Number(position.value)||null});
+      return act('assign',{department:dept,owner:p.owner,seedling:p.seedling,cultivator:p.cultivator,
+        position:Number(position.value)||null,departmentPosition:Number(local.value)||null});
     },'primary')));
+    staff.append(note('Appoint a manager to let that member’s account create positions and assign them to members of this department.'));
   }
   const jobs=selected.members.some(m=>m.mine)?await api('/api/jobs'):[];
   if(id!==routeId)return;
@@ -107,14 +122,28 @@ async function governmentPage(id,section,params){
   for(const m of selected.members){
     const record=el('article',undefined,'civicRecord');
     const line=row(el('h3',m.name+' · '+(m.cultivator?'Cultivator':'Seedling')+(m.mine?' · Yours':''),'grow'));
+    if(m.manager)line.append(el('strong','Department manager'));
     if(manage){
-      const role=positionSelect(m.position);
-      line.append(labeled('Position',role),button('Update position',()=>act('appoint',{id:m.id,position:Number(role.value)||null})),
+      line.append(button(m.manager?'Revoke manager access':'Appoint manager',()=>{
+        const message=m.manager?'Revoke manager access through this assignment for '+m.name+'?':
+          'Allow the account for '+m.name+' to manage positions in '+selected.name+'?';
+        if(confirm(message))return act('manager',{department:dept,id:m.id,enabled:!m.manager});
+      }),
         button('Unassign',()=>{
           if(confirm('Remove this assignment and its job links? The original jobs will stay saved.'))return act('removeMember',{id:m.id});
         },'bad'));
-    }else line.append(el('strong',positions.find(p=>p.id===m.position)?.title||'Member'));
+    }
     record.append(line);
+    if(manage){
+      const role=positionSelect(m.position);
+      record.append(row(labeled('Government position',role),button('Update government position',
+        ()=>act('appoint',{id:m.id,position:Number(role.value)||null}))));
+    }else if(m.position)record.append(note('Government · '+positions.find(p=>p.id===m.position).title));
+    if(selected.managePositions&&selected.positions.length){
+      const role=positionSelect(m.departmentPosition,selected.positions);
+      record.append(row(labeled('Department position',role),button('Update department position',
+        ()=>act('appointDepartment',{department:dept,id:m.id,departmentPosition:Number(role.value)||null}))));
+    }else if(m.departmentPosition)record.append(note('Department · '+selected.positions.find(p=>p.id===m.departmentPosition).title));
     for(const j of m.jobs){
       const line=row(el('span',j.title+' · '+j.business,'grow'));
       if(m.mine)line.append(button('Unlink',()=>act('unlink',{id:m.id,job:j.id})));

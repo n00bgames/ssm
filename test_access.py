@@ -349,6 +349,76 @@ class AccessTests(unittest.TestCase):
         change("removePosition", id=pos)
         change("removeDepartment", id=other)
 
+    def test_department_positions_and_delegated_management(self):
+        self.create()
+        url = "/api/government"
+
+        def change(action, cookie=self.host, status=200, **fields):
+            return self.request(url, cookie, dict(action=action, entity="Oak", **fields), status)
+
+        def directory():
+            return self.request(url+"?entity=Oak", self.user)
+
+        self.request("/api/admin/accounts", self.host, dict(self.member, username="Elm", email="", role="leader"))
+        leader = self.login("Elm")
+        change("type", type="Council")
+        works = change("department", name="Works")["id"]
+        food = change("department", name="Food")["id"]
+        post = change("position", title="Minister", duties="Report to council")["id"]
+        sid = self.request("/api/seedlings", self.user, dict(profile=dict(name="Leaf", cultivator="Tree")))["id"]
+        member = change("assign", owner=self.uid, seedling=sid, department=works, position=post)["id"]
+        other = change("departmentPosition", department=food, title="Manager")["id"]
+        change("assign", status=400, owner=self.uid, cultivator="Tree", department=works, departmentPosition=other)
+        self.assertEqual(len(directory()["departments"][1]["members"]), 1)
+        role = change("departmentPosition", department=works, title="Manager")["id"]
+        change("appointDepartment", id=member, department=works, departmentPosition=role)
+        change("departmentPosition", self.user, 403, department=works, title="Inspector")
+        change("manager", self.user, 403, id=member, department=works, enabled=True)
+        change("manager", leader, 403, id=member, department=works, enabled=True)
+        self.rule("role:leader", "society", {"reports.view": "allow"})
+        change("manager", leader, 404, id=member, department=food, enabled=True)
+        change("manager", leader, id=member, department=works, enabled=True)
+        data = directory()
+        self.assertFalse(data["manage"])
+        self.assertEqual(data["candidates"], [])
+        self.assertEqual([d["managePositions"] for d in data["departments"]], [False, True])
+        self.assertEqual(data["departments"][1]["members"][0]["manager"], 1)
+        change("manager", self.user, 403, id=member, department=works, enabled=False)
+        change("position", self.user, 403, title="Secretary", duties="Keep records")
+        change("appoint", self.user, 403, id=member, position=None)
+        change("removeMember", self.user, 403, id=member)
+        change("departmentPosition", self.user, 403, department=food, title="Cook")
+        change("departmentPosition", self.user, 404, department=works, id=other, title="Cook")
+        change("removeDepartmentPosition", self.user, 404, department=works, id=other)
+        change("appointDepartment", self.user, 400, department=works, id=member, departmentPosition=other)
+        change("departmentPosition", self.user, 400, department=works, title="manager")
+        change("departmentPosition", self.user, 400, department=works, title="  ")
+        target = dict(action="entity", entity="Oak", kind="society")
+        preview = self.deletion(target)
+        local = change("departmentPosition", self.user, department=works, title="Clerk")["id"]
+        self.request("/api/admin/delete", self.host, preview, 409)
+        change("departmentPosition", self.user, department=works, id=local, title="Inspector", duties="Check roads")
+        change("appointDepartment", self.user, department=works, id=member, departmentPosition=local)
+        change("assign", department=works, owner=self.uid, cultivator="Tree", departmentPosition=local)
+        dept = directory()["departments"][1]
+        self.assertEqual(dept["positions"][0]["duties"], "Check roads")
+        self.assertEqual([m["departmentPosition"] for m in dept["members"]], [local, local])
+        change("removeDepartmentPosition", self.user, department=works, id=local)
+        dept = directory()["departments"][1]
+        self.assertTrue(all(m["departmentPosition"] is None for m in dept["members"]))
+        self.assertEqual(dept["members"][0]["position"], post)
+        change("manager", id=member, department=works, enabled=False)
+        change("departmentPosition", self.user, 403, department=works, title="Clerk")
+        change("manager", id=member, department=works, enabled=True)
+        change("removeMember", id=member)
+        change("departmentPosition", self.user, 403, department=works, title="Clerk")
+        change("removeDepartment", status=400, id=food)
+        self.request("/api/admin/delete", self.host, self.deletion(target))
+        with closing(connect(self.path)) as db:
+            for table in ("department_positions", "department_appointments", "department_managers"):
+                self.assertEqual(db.execute("SELECT count(*) FROM "+table).fetchone()[0], 0)
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_jobs_are_private_and_keep_schedule_text(self):
         self.create()
         url = "/api/jobs"
