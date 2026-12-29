@@ -37,15 +37,21 @@ const seedlingPlanner=(()=>{
     for(const [name,group] of c.interests){
       // Repeated labels can represent distinct machines. Only include variants
       // when the observed count agrees with all matching catalog outcomes.
-      const tasks=group.contributors?.flatMap(label=>{
+      const tasks=group.contributors?.length?group.contributors.flatMap(label=>{
         const matches=byName.get(label);
         if(matches?.size!==(group.variants?.[label]??1))return [{label}];
         return [...matches].map(check=>({label,check}));
-      });
+      }):null;
       const linked=group.skills.map(skill=>c.names.get(skill.trim().toLowerCase())).filter(Boolean);
       const checks=tasks?[...new Set(tasks.map(t=>t.check).filter(Boolean))]:allChecks.filter(check=>linked.includes(check.key));
       const keys=[...new Set([...linked,...checks.map(x=>x.key)])];
-      if(keys.length&&!groups.has(name))groups.set(name,{name,keys,checks,tasks});
+      const category=groups.get(name);
+      if(!category)groups.set(name,{name,keys,checks,tasks});
+      else if(tasks){
+        category.tasks=tasks;
+        category.keys=[...new Set([...category.keys,...keys])];
+        if(checks.length)category.checks=checks;
+      }
     }
     return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name));
   }
@@ -322,6 +328,11 @@ const seedlingPlanner=(()=>{
             };
             buttons.set(add,perk);
             card.append(add,el('small',effect||'Effect not yet recorded'));
+            if(group.descriptions?.[perk]){
+              const detail=el('details');
+              detail.append(el('summary','Description'),note(group.descriptions[perk]));
+              card.append(detail);
+            }
             cards.append(card);
           }
           body.append(list);
@@ -382,7 +393,8 @@ const seedlingPlanner=(()=>{
         const recipe=c.recipes[check?.recipe];
         const stations=recipe?.machines.map(id=>c.items.get(id).name)||[];
         for(const station of stations)places.add(station);
-        const fields=check?[...stations,c.skills.get(check.key).name,check.stats.join(' + ')]:['Catalog match unconfirmed'];
+        const fields=check?[...stations,c.skills.get(check.key).name,check.stats.join(' + ')]:
+          [tagged.has(label)?'No stat check':'Catalog check unconfirmed'];
         return [label,...fields,tagged.has(label)?'Game tag + screenshot':'Screenshot'].join(' · ');
       });
       search.type='search';search.placeholder='Activity, station or skill';
@@ -415,6 +427,7 @@ const seedlingPlanner=(()=>{
         for(const [name,effect] of Object.entries(interest.perks)){
           const earned=plan.perks.some(p=>p.perk.toLowerCase()===name.toLowerCase());
           list.append(note((earned?'Earned · ':'')+name+' — '+(effect||'Effect not yet recorded')));
+          if(interest.descriptions?.[name])list.append(el('small',interest.descriptions[name]));
         }
         box.append(list);
       }
@@ -438,7 +451,7 @@ const seedlingPlanner=(()=>{
       };
       explain.append(tasks);
       if(g.checks.length&&!g.tasks)box.append(explain);
-      box.append(note('The examples below train skills. Check the contributing activities for interest progress. Open a skill in a new tab for the full guide.'));
+      if(g.keys.length)box.append(note('The examples below train skills. Check the contributing activities for interest progress. Open a skill in a new tab for the full guide.'));
       const order=[...new Set([...g.specialties.map(x=>x.key),...g.keys])];
       if(g.tasks)order.sort((a,b)=>g.checks.filter(t=>t.key===b).length-g.checks.filter(t=>t.key===a).length);
       for(const key of order){

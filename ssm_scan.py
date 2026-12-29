@@ -171,6 +171,10 @@ def schedule(image):
 def scan(kind, data):
     if kind not in ("skills", "schedules"):
         raise ValueError("Choose skills or schedules.")
+    return read_panel(data, skills if kind == "skills" else schedule)
+
+
+def read_panel(data, reader):
     if not _slot.acquire(blocking=False):
         raise ValueError("Another screenshot is being scanned. Try again shortly.")
     try:
@@ -178,7 +182,7 @@ def scan(kind, data):
             if source.width*source.height > 12_000_000 or max(source.size)>6000 or getattr(source, "is_animated", False):
                 raise ValueError("Use a still screenshot up to 12 megapixels and 6,000 pixels per side.")
             image = ImageOps.exif_transpose(source).convert("RGB")
-        return skills(image) if kind == "skills" else schedule(image)
+        return reader(image)
     except (Image.DecompressionBombError, OSError, SyntaxError, OverflowError) as exc:
         raise ValueError("Choose a PNG, JPEG or WebP screenshot.") from exc
     finally:

@@ -23,6 +23,7 @@ import ssm_update
 import ssm_deploy
 import ssm_profiles as profiles
 import ssm_scan
+import ssm_interests
 import ssm_newsroom
 import ssm_pitches
 import ssm_editorial
@@ -41,7 +42,7 @@ import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/planner.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js", "/maps.js", "/map-pins.js", "/sam-sweep.js", "/map-light.js", "/map-studio.js", "/map-import.js", "/map-stitch.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/interest-scanner.js", "/planner.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js", "/maps.js", "/map-pins.js", "/sam-sweep.js", "/map-light.js", "/map-studio.js", "/map-import.js", "/map-stitch.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -61,6 +62,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         auth.initialize(db)
         ssm_deploy.initialize(db)
         profiles.initialize(db)
+        ssm_interests.initialize(db)
         ssm_newsroom.initialize(db)
         ssm_editorial.initialize(db)
         ssm_issues.initialize(db)
@@ -312,7 +314,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     return self.js(None)
                 except OSError:
                     return self.js({"error": "Unable to read the crafting catalog."}, 503)
-                return self.send(data, "application/json")
+                return self.send(ssm_interests.catalog(db, data), "application/json")
             if path == "/api/profiles":
                 if p.get("view") == "skills":
                     return self.js(profiles.skill_roster(db, user))
@@ -570,6 +572,18 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 auth.change_password(db, user, self.json_body())
                 return self.js({"ok": True}, extra=self.cookie(""))
             auth.host_only(user)
+            if path == "/api/admin/interests/scan":
+                return self.js(ssm_interests.scan(self.body(8 * 1024 * 1024), p.get("mode", "auto")))
+            if path == "/api/admin/interests":
+                data = self.json_body(512 * 1024)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    auth.host_only(fresh)
+                    result = ssm_interests.save(db, data, Path(db_path).with_name(ssm_crafting.FILENAME))
+                return self.js(result)
             if path in ("/api/admin/editorial", "/api/admin/issues", "/api/admin/issues/upload"):
                 upload = path == "/api/admin/issues/upload"
                 data = ssm_issues.prepare(self.body(ssm_issues.LIMIT + 4096)) if upload else self.json_body()

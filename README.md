@@ -222,6 +222,15 @@ SSM estimates fit using recorded skill levels and the stats checked by activitie
 
 Hosts can optionally supply player observations alongside the extracted data in `game_data/planner-interests.json`. For example, `{"Origami":{"skills":["Folding"],"perks":{"Crisp":"Sharper folds"}}}` links a fictional interest to a skill by display name. Only include information suitable for signed-in users. Rebuild the catalog after changes.
 
+### Scanning interests as a Host
+
+1. Open **Seedlings → Scan interests**, enter an interest and choose **Open draft**. An existing interest opens with its current entries.
+2. Paste cropped PNG, JPEG or WebP screenshots or select several at once. Capture the associated perk grid, each perk detail including **Effects**, and the contributing activities. Use the panel type selector if automatic detection misses the layout.
+3. For a sweep in a supported desktop browser, choose **Choose window** and share the game window. Draw a rectangle around the panel, select **Record selection** and pause on each view for about two seconds. Keep the panel visible and in the same place. Stop sharing before switching windows or moving the panel. The browser sends changed, steady crops to your SSM host for OCR. This uses no audio and saves no recording. Crops must be at most 8 MiB and 3 megapixels each.
+4. Check the text and resolve conflicts. Repeated labels across frames count once. Use the route count to distinguish multiple workstations from overlapping captures. **Publish to planner** replaces the selected interest for signed-in members, including any entries you removed. Closing discards unpublished edits.
+
+SSM saves reviewed text to SQLite alongside other backed-up data. Published edits take precedence over the corresponding interest in a rebuilt catalog. The demo uses separate data. Refresh other open planner pages to see changes.
+
 ### Installing the game catalog
 
 The repository and Docker image exclude SEED game data and artwork. Visit [TacoSeed’s SEED Tools](https://seed.tacobuild.com/) for game information and data access. The [Game Data API reference](https://seed.tacobuild.com/resource/api) describes TacoSeed’s separate, key-based API. SSM currently imports the extracted files shared by TacoSeed and does not call the API.

@@ -1,4 +1,23 @@
 [hidden],.hidden{display:none!important}
+dialog.interestScan{width:min(1000px,96vw);overflow-wrap:anywhere}
+.interestScan .row{margin:12px 0;gap:9px}
+.interestScan .saveBar{align-items:center;justify-content:flex-end;z-index:2}
+.interestScan .saveBar strong{margin-right:auto;color:var(--gain)}
+.interestScan .scanPerk{border-top:1px solid var(--edge);padding-bottom:14px}
+.interestScan .scanPerk .row{align-items:center}
+.interestScan .scanPerk label,.interestScan .row>*{min-width:0}
+.interestScan .activityEdit{display:grid;grid-template-columns:minmax(0,1fr) 76px 145px auto;align-items:center}
+.interestScan .activityEdit input{width:100%}
+.interestScan .activityEdit small button{padding:4px 8px;font-size:12px;color:var(--sun)}
+.interestScan .scanPerk .row label:nth-child(2){flex-grow:2}
+.interestScan .capturePreview{position:relative;cursor:crosshair;touch-action:none;user-select:none;overflow:hidden}
+.interestScan video{display:block;width:100%;pointer-events:none}
+.interestScan .capturePreview div{position:absolute;outline:2px solid var(--sun);box-shadow:0 0 0 1500px #0008;pointer-events:none}
+@media(max-width:630px){
+  .interestScan .activityEdit{grid-template-columns:1fr 70px}
+  .interestScan .activityEdit button{padding-inline:6px}
+  .interestScan .saveBar{padding:6px 0}
+}
 .seedPlan{scroll-margin-top:20px;overflow-wrap:anywhere}
 .planSteps{display:flex;gap:7px;flex-wrap:wrap;margin:16px 0}
 .planSteps button{flex:1 1 auto;color:var(--muted);background:var(--panel);border-color:var(--edge)}

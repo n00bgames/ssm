@@ -6,6 +6,8 @@
 !dashboard.html
 !ssm_profiles.py
 !ssm_scan.py
+!ssm_interests.py
+!interest-scanner.js
 !ssm_newsroom.py
 !ssm_editorial.py
 !ssm_issues.py
