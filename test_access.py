@@ -270,6 +270,85 @@ class AccessTests(unittest.TestCase):
             bad = {"name": "Test", "skills": [skills[1] | {"level": invalid}]}
             self.request("/api/seedlings", self.user, {"profile": bad}, 400)
 
+    def test_shared_market_upload_grants_and_history(self):
+        self.create()
+        url = "/api/market?entity=Oak"
+        head = b"Category,Item,Market,Side,Price,Quantity,Society,CapturedAt\n"
+        sample = (head+b"Food,Bread,Local,Buy,2,10,Oak,2026-02-01T12:00:00Z\n"
+                  b"Food,Bread,Local,Sell,6,1,Oak,2026-02-01T12:00:00Z\n"
+                  b"Food,Bread,Global,Buy,1,3,Oak,2026-02-01T12:00:00Z\n")
+        self.request(url, status=401)
+        self.request("/demo"+url, status=403)
+        self.request(url, self.user, sample, 403)
+        self.rule("role:citizen","society",{"society.market":"allow"})
+        self.assertTrue(self.request("/api/market",self.user)[0]["upload"])
+        self.request(url,self.user,sample)
+        self.assertEqual(self.request(url,self.user,sample)["status"],"Already imported")
+        self.request(url,self.user,head+b"Food,Bread,Local,Buy,3,2,Oak,2026-02-02T12:00:00Z\n"
+                     b"Food,Bread,Local,Buy,4,3,Oak,2026-02-02T12:00:00Z\n")
+        self.request(url,self.user,sample.replace(b",Oak,",b",Pine,"),400)
+        self.request(url,self.user,sample.replace(b",2,",b",NaN,"),400)
+        self.rule("user:"+str(self.uid),"society",{"society.market":"deny"})
+        self.request(url,self.user,sample,403)
+        self.assertFalse(self.request("/api/market",self.user)[0]["upload"])
+        books = {r["market"]: r for r in self.request(url,self.user)}
+        self.assertEqual(books["Global"]["best_buy"],1)
+        self.assertEqual(books["Local"]["best_buy"],4)
+        self.assertEqual(books["Local"]["best_sell"],6)
+        self.assertEqual(books["Local"]["orders"],3)
+        rows = self.request(url+"&category=Food&item=Bread",self.user)
+        self.assertEqual([r["price"] for r in rows if r["sequence"]==2],[2])
+        self.assertEqual(self.request("/api/government",self.user),[])
+
+    def test_government_departments_assignments_jobs_and_finance(self):
+        self.create()
+        url = "/api/government"
+        get = url+"?entity=Oak"
+        self.request(url, status=401)
+        self.request("/demo"+url, status=403)
+        def change(action, cookie=self.host, status=200, **data):
+            return self.request(url, cookie, dict(entity="Oak", action=action, **data), status)
+        self.rule("role:citizen", "society", {"reports.view": "allow"})
+        change("type", self.user, 403, type="Council")
+        self.request("/api/admin/accounts", self.host, dict(self.member, username="Lark", email="", role="leader"))
+        leader = self.login("Lark")
+        change("type", leader, 403, type="Council")
+        self.rule("role:leader", "society", {"reports.view": "allow"})
+        change("type", leader, type="Council")
+        pos = change("position", leader, title="Minister", duties="Review plans")["id"]
+        dept = change("department", name="Works")["id"]
+        other = change("department", name="Food")["id"]
+        change("department", self.user, 403, name="Transit")
+        sid = self.request("/api/seedlings", self.user, dict(profile=dict(name="Leaf",cultivator="Tree")))["id"]
+        member = change("assign", leader, owner=self.uid, seedling=sid, department=dept, position=pos)["id"]
+        change("assign", leader, 400, owner=self.uid, seedling=sid, department=dept)
+        raw = '{"priorities":[{"activityTagId":1,"skillId":0,"interestId":0,"needId":0,"resourceId":0,"threshold":-1}]}'
+        job = self.request("/api/jobs", self.user, dict(action="save", title="Joiner", business="Shop",
+            shifts=[dict(day="Monday", start="02:00", end="04:00", json=raw)]))["id"]
+        change("link", self.host, 403, id=member, job=job)
+        change("link", self.user, id=member, job=job)
+        directory = self.request(get, leader)
+        self.assertNotIn("activityTagId",json.dumps(directory))
+        self.assertIn("Joiner",json.dumps(directory))
+        upload = url+"/finance?entity=Oak&filename=test-day100.zip&department="
+        self.request(upload+str(other), self.user, finance(100), 403)
+        report = self.request(upload+str(dept), self.user, finance(100))
+        self.assertEqual(self.request(upload+str(dept), self.user, finance(100))["id"], report["id"])
+        query = get+"&finance="+str(dept)
+        data = self.request(query, self.user)
+        self.assertEqual((data["income"],data["balance"],data["count"]), (10,110,2))
+        self.assertNotIn("sender",data["transactions"][0])
+        self.assertEqual(len(self.request(query, leader)["reports"]),1)
+        self.request(get+"&finance="+str(other), self.user, status=403)
+        change("removeMember", id=member)
+        self.request(query, self.user, status=403)
+        self.assertEqual(len(self.request("/api/jobs", self.user)),1)
+        change("assign", owner=self.uid, cultivator="Tree", department=dept)
+        self.assertEqual(self.request(query,self.user)["count"],2)
+        change("removeDepartment", status=400, id=dept)
+        change("removePosition", id=pos)
+        change("removeDepartment", id=other)
+
     def test_jobs_are_private_and_keep_schedule_text(self):
         self.create()
         url = "/api/jobs"

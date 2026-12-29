@@ -16,6 +16,10 @@
 !projects.js
 !jobs.js
 !ssm_jobs.py
+!ssm_government.py
+!government.js
+!market.js
+!ssm_market.py
 !test_projects.py
 !ssm_branches.py
 !ssm_stock_scan.py

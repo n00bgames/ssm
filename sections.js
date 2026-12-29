@@ -513,6 +513,8 @@ function deleteButton(entity,kind,report){
       if(info.public)form.append(note('Its public login showcase entry will be removed.'));
       if(info.stockpiles)form.append(note(info.stockpiles+' shared stockpile target(s) will be deleted.'));
       if(info.projects)form.append(note(info.projects+' society project(s) and their reservations will be deleted.'));
+      if(info.market)form.append(note(info.market+' market imports and their orders will be deleted.'));
+      if(info.government)form.append(note('Government, positions, assignments, job links, '+info.government.departments+' departments and '+info.government.reports+' department finance reports will be deleted. Personal jobs will remain.'));
       if(info.branches)form.append(note(info.branches+' branch(es), including their counts and targets, will be deleted.'));
       if(info.logo)form.append(note('Its '+kind+' logo and any pending replacement will be deleted.'));
       if(info.links)form.append(note(kind==='society'?info.links+' linked business(es) will remain without a society.':
@@ -1448,11 +1450,16 @@ async function refresh(name,kind){
   }
   const directoryKind={businesses:'business',societies:'society'}[current];
   document.title=active.textContent+' · SSM';
-  for(const key of ['dashboard','directory','settings','user','seedlings','jobs','properties','maps','entityProfile','crafting','projects','newsroom']){
+  for(const key of ['dashboard','directory','settings','user','seedlings','jobs','government','departments','market','properties','maps','entityProfile','crafting','projects','newsroom']){
     $(key).hidden=key!==current;
   }
   $('newsroom').replaceChildren();
   $('jobs').replaceChildren();
+  $('government').replaceChildren();
+  $('departments').replaceChildren();
+  $('market').replaceChildren();
+  if(current==='market')return marketPage(id,new URLSearchParams(query));
+  if(current==='government'||current==='departments')return governmentPage(id,current,new URLSearchParams(query));
   $('properties').replaceChildren();
   $('maps').replaceChildren();
   if(current==='maps')return mapPage(id,new URLSearchParams(query));
@@ -1509,6 +1516,9 @@ async function start(){
     $('demoStrip').hidden=false;
     $('sections').querySelector('a[href="#properties"]').hidden=true;
     $('sections').querySelector('a[href="#jobs"]').hidden=true;
+    $('sections').querySelector('a[href="#government"]').hidden=true;
+    $('sections').querySelector('a[href="#departments"]').hidden=true;
+    $('sections').querySelector('a[href="#market"]').hidden=true;
     $('sections').querySelector('a[href="#maps"]').hidden=true;
     $('logout').textContent='Exit demo';
     $('sections').querySelector('a[href="#settings"]').hidden=true;

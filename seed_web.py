@@ -31,6 +31,8 @@ import ssm_issues
 import ssm_stockpiles
 import ssm_projects
 import ssm_jobs
+import ssm_government
+import ssm_market
 import ssm_branches
 import ssm_stock_scan
 import ssm_production
@@ -43,7 +45,7 @@ import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/jobs.js", "/crafting.js", "/interest-scanner.js", "/planner.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js", "/maps.js", "/map-pins.js", "/sam-sweep.js", "/map-light.js", "/map-studio.js", "/map-import.js", "/map-stitch.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/jobs.js", "/government.js", "/market.js", "/crafting.js", "/interest-scanner.js", "/planner.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js", "/maps.js", "/map-pins.js", "/sam-sweep.js", "/map-light.js", "/map-studio.js", "/map-import.js", "/map-stitch.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -64,6 +66,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         ssm_deploy.initialize(db)
         profiles.initialize(db)
         ssm_jobs.initialize(db)
+        ssm_government.initialize(db)
+        ssm_market.initialize(db)
         ssm_interests.initialize(db)
         ssm_newsroom.initialize(db)
         ssm_editorial.initialize(db)
@@ -319,6 +323,13 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 return self.send(ssm_interests.catalog(db, data), "application/json")
             if path == "/api/jobs":
                 return self.js(ssm_jobs.read(db, user["id"], p.get("id")))
+            if path == "/api/market":
+                return self.js(ssm_market.read(db, user, p))
+            if path == "/api/government":
+                with db:
+                    db.execute("BEGIN")
+                    result = ssm_government.read(db, user, p)
+                return self.js(result)
             if path == "/api/profiles":
                 if p.get("view") == "skills":
                     return self.js(profiles.skill_roster(db, user))
@@ -505,6 +516,32 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     raise auth.AuthError("Sign in required.", 401)
                 ssm_branches.access(db, fresh, p, True)
                 return self.js(ssm_stock_scan.scan(data, Path(db_path).parent, p.get("mode","container")))
+            if path == "/api/market":
+                name, _ = auth.require(db, user, "society.market", p["entity"], "society")
+                parsed = ssm_market.parse(self.body(8*1024*1024), name)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    result = ssm_market.store(db, fresh, name, parsed)
+                return self.js(result)
+            if path in ("/api/government", "/api/government/finance"):
+                upload = path.endswith("/finance")
+                if upload:
+                    scope = ssm_government.access(db, user, p)
+                    ssm_government.finance_access(db, user, scope, int(p["department"]))
+                    data = ssm_government.parse(self.body(20*1024*1024), p["filename"])
+                else:
+                    data = self.json_body(64*1024)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    result = (ssm_government.store(db, fresh, p, data) if upload else
+                              ssm_government.change(db, fresh, data))
+                return self.js(result)
             if path == "/api/jobs":
                 data = self.json_body(2*1024*1024)
                 with db:
