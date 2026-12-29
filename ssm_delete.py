@@ -55,8 +55,11 @@ def preview(db, data):
             type=rows("SELECT type FROM governments WHERE entity=?"),
             positions=rows("SELECT id,title,duties FROM government_positions WHERE entity=? ORDER BY id"),
             departments=rows("SELECT id,name FROM departments WHERE entity=? ORDER BY id"),
-            assignments=rows("""SELECT m.id,m.department,m.position,j.job FROM departments d
+            department_positions=rows("""SELECT p.id,p.department,p.title,p.duties FROM department_positions p
+                JOIN departments d ON d.id=p.department WHERE d.entity=? ORDER BY p.id"""),
+            assignments=rows("""SELECT m.id,m.department,m.position,j.job,a.position,g.member FROM departments d
                 JOIN department_members m ON d.id=m.department LEFT JOIN department_jobs j ON m.id=j.member
+                LEFT JOIN department_appointments a ON a.member=m.id LEFT JOIN department_managers g ON g.member=m.id
                 WHERE d.entity=? ORDER BY m.id,j.job"""),
             reports=rows("""SELECT r.id,r.department FROM department_reports r
                 JOIN departments d ON d.id=r.department WHERE d.entity=? ORDER BY r.id"""))
