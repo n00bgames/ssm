@@ -270,6 +270,50 @@ class AccessTests(unittest.TestCase):
             bad = {"name": "Test", "skills": [skills[1] | {"level": invalid}]}
             self.request("/api/seedlings", self.user, {"profile": bad}, 400)
 
+    def test_jobs_are_private_and_keep_schedule_text(self):
+        self.create()
+        url = "/api/jobs"
+        raw = ('{\n    "priorities": [{"activityTagId": 21, "skillId": 0, "interestId": 0, '
+               '"needId": 0, "resourceId": 0, "threshold": 0.1234567890123456789}]\n}')
+        shift = dict(day="Monday, Friday", start="00:00", end="09:00", json=raw)
+        payload = dict(action="save", owner=1, title="Carpenter", business="Independent",
+                       shifts=[shift, dict(shift, day="Daily", start="12:00", end="24:00")])
+        self.request(url, status=401)
+        self.request(url, body=payload, status=401)
+        self.request("/demo"+url, self.user, status=403)
+        self.request("/jobs.js", status=401)
+        saved = self.request(url, self.user, payload)
+        detail = url+"?id="+str(saved["id"])
+        self.assertEqual(self.request(detail, self.user)["shifts"], payload["shifts"])
+        self.assertEqual(self.request(url, self.host), [])
+        self.request(detail, self.host, status=404)
+        self.assertNotIn("shifts", self.request(url, self.user)[0])
+        self.assertEqual(self.request("/api/profiles", self.user)["seedlings"], [])
+        change = dict(payload, id=saved["id"], revision=saved["revision"], title="Joiner")
+        self.request(url, self.host, change, 404)
+        self.request(url, self.host, dict(change, action="delete"), 404)
+        updated = self.request(url, self.user, change)
+        self.request(url, self.user, change, 409)
+        self.request(url, self.user, dict(change, action="delete"), 409)
+        self.assertEqual(self.request(detail, self.user)["title"], "Joiner")
+        self.request(url, self.user, dict(updated, action="delete"))
+        self.assertEqual(self.request(url, self.user), [])
+
+    def test_invalid_job_schedules(self):
+        self.create()
+        shift = dict(day="Daily", start="08:00", end="12:00", json=(
+            '{"priorities":[{"activityTagId":1,"skillId":2,"interestId":3,"needId":0,'
+            '"resourceId":0,"threshold":-1.0}]}'))
+        payload = dict(action="save", title="Chef", business="Oak", shifts=[shift])
+        for wrong in (dict(title=" "), dict(business=""), dict(shifts=[]), dict(action="delete")):
+            self.request("/api/jobs", self.user, payload | wrong, 400)
+        for wrong in (dict(day="Never"), dict(start="14:00"), dict(end="25:00"), dict(start="08:30"),
+                      dict(json="{}"), dict(json="[]"), dict(json='{"priorities":[{}]}'),
+                      dict(json=shift["json"].replace("-1.0", "NaN")),
+                      dict(json=shift["json"].replace('"skillId":2', '"skillId":3,"skillId":2'))):
+            self.request("/api/jobs", self.user, dict(payload, shifts=[shift, shift | wrong]), 400)
+        self.assertEqual(self.request("/api/jobs", self.user), [])
+
     def test_shared_scheduler_dictionary_and_private_blocks(self):
         self.create()
         p = dict(activityTagId=21, skillId=21, needId=0, interestId=0, resourceId=9, threshold=-1)

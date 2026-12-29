@@ -1448,10 +1448,11 @@ async function refresh(name,kind){
   }
   const directoryKind={businesses:'business',societies:'society'}[current];
   document.title=active.textContent+' · SSM';
-  for(const key of ['dashboard','directory','settings','user','seedlings','properties','maps','entityProfile','crafting','projects','newsroom']){
+  for(const key of ['dashboard','directory','settings','user','seedlings','jobs','properties','maps','entityProfile','crafting','projects','newsroom']){
     $(key).hidden=key!==current;
   }
   $('newsroom').replaceChildren();
+  $('jobs').replaceChildren();
   $('properties').replaceChildren();
   $('maps').replaceChildren();
   if(current==='maps')return mapPage(id,new URLSearchParams(query));
@@ -1482,6 +1483,7 @@ async function refresh(name,kind){
   else if(current==='dashboard')dashboard();
   else if(current==='user')account();
   else if(current==='seedlings')roster(new URLSearchParams(query));
+  else if(current==='jobs')await jobsPage(id,profiles);
   else if(current==='properties')await propertyPage(id,new URLSearchParams(query));
   else if(current==='settings'){
     $('registrationStatus').textContent='';
@@ -1506,6 +1508,7 @@ async function start(){
   if(demoMode){
     $('demoStrip').hidden=false;
     $('sections').querySelector('a[href="#properties"]').hidden=true;
+    $('sections').querySelector('a[href="#jobs"]').hidden=true;
     $('sections').querySelector('a[href="#maps"]').hidden=true;
     $('logout').textContent='Exit demo';
     $('sections').querySelector('a[href="#settings"]').hidden=true;
