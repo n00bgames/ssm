@@ -60,6 +60,38 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(json.loads((self.root / craft.FILENAME).read_bytes()),
                          {k: v for k, v in data.items() if k != "_artwork"})
 
+    def test_interest_tags_do_not_imply_skill_checks(self):
+        self.put("Activities", "fold", ActivityInfo={"Name": "FoldPaper"},
+                 ActivityTagsInfo={"Tags": ["AT_INTR_ART", "AT_INTR_PAPER", "AT_CAT_INTERESTS"]})
+        self.put("Activities", "old", "fold", Tags=["ARCHIVED"], ActivityInfo={"Name": "Other"})
+        catalog = craft.compile_catalog(self.root)
+        self.assertEqual(catalog["interestActivities"], {"Art": ["Fold Paper"], "Paper": ["Fold Paper"]})
+
+    def test_optional_interest_notes_only_pass_through_public_fields(self):
+        path = self.root / "planner-interests.json"
+        group = {"perks": {"Tiny Folds": "More paper"}, "skills": ["Folding"]}
+        group["contributors"] = ["Fold"]
+        path.write_text(json.dumps({"Origami": dict(group, notes="private", contributors=["Fold", "Fold"])}))
+        self.assertEqual(craft.compile_catalog(self.root)["interests"], {"Origami": group})
+        path.write_text(json.dumps({"Origami": dict(group, perks={"Bad": 1})}))
+        with self.assertRaises(ValueError):
+            craft.compile_catalog(self.root)
+
+    def test_planner_links_each_outcome_to_its_checked_skill(self):
+        check = dict(ImpactedByStat1="Strength", ImpactedByStat2="Memory", ImpactedBySkill="basics")
+        self.put("Activities", "practice", ActivityInfo={"Name": "PracticeFold"}, ActivityCharacterOutcomes=check)
+        self.put("GameType", "aid", ItemProperties={"Volume": 1}, Info={"Name": "Aid"},
+                 RemedyTreatmentOutcomes=check)
+        self.put("Schematics", "extra", "make", SchematicActivityOutcomes=check,
+                 SchematicProductionSkillXPContribution={"TrainedSkills": ["folding"]})
+        data = craft.compile_catalog(self.root)
+        checks = data["skills"]["basics"]["checks"]
+        self.assertEqual([row["stats"] for row in checks], [["Strength", "Memory"]] * 3)
+        self.assertEqual(checks[0]["activity"], "Practice Fold")
+        self.assertEqual(checks[1]["treatment"], "aid")
+        self.assertEqual(data["recipes"][checks[2]["recipe"]]["trains"], ["folding"])
+        self.assertNotIn("checks", data["skills"]["folding"])
+
     def test_training_and_skill_checks_are_separate(self):
         self.put("Activities", "base", Tags=["ABSTRACT"], ActivityInfo={"Name": "FoldPaper"},
                  ActivityCharacterOutcomes={"ImpactedBySkill": "basics"})
