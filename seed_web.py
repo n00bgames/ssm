@@ -30,6 +30,7 @@ import ssm_editorial
 import ssm_issues
 import ssm_stockpiles
 import ssm_projects
+import ssm_jobs
 import ssm_branches
 import ssm_stock_scan
 import ssm_production
@@ -42,7 +43,7 @@ import ssm_healthcare
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/crafting.js", "/interest-scanner.js", "/planner.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js", "/maps.js", "/map-pins.js", "/sam-sweep.js", "/map-light.js", "/map-studio.js", "/map-import.js", "/map-stitch.js")
+DASHBOARD_ASSETS = ("/sections.js", "/sections.css", "/charts.js", "/healthcare.js", "/scheduler.js", "/jobs.js", "/crafting.js", "/interest-scanner.js", "/planner.js", "/progressions.js", "/projects.js", "/scan.js", "/stockpiles.js", "/branches.js", "/production.js", "/properties.js", "/maps.js", "/map-pins.js", "/sam-sweep.js", "/map-light.js", "/map-studio.js", "/map-import.js", "/map-stitch.js")
 BRAND_ASSETS = {
     "/brand/ssm.svg": ("ssm.svg", "image/svg+xml"),
     "/brand/ssm-icon.svg": ("ssm-icon.svg", "image/svg+xml"),
@@ -62,6 +63,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         auth.initialize(db)
         ssm_deploy.initialize(db)
         profiles.initialize(db)
+        ssm_jobs.initialize(db)
         ssm_interests.initialize(db)
         ssm_newsroom.initialize(db)
         ssm_editorial.initialize(db)
@@ -315,6 +317,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                 except OSError:
                     return self.js({"error": "Unable to read the crafting catalog."}, 503)
                 return self.send(ssm_interests.catalog(db, data), "application/json")
+            if path == "/api/jobs":
+                return self.js(ssm_jobs.read(db, user["id"], p.get("id")))
             if path == "/api/profiles":
                 if p.get("view") == "skills":
                     return self.js(profiles.skill_roster(db, user))
@@ -501,6 +505,15 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     raise auth.AuthError("Sign in required.", 401)
                 ssm_branches.access(db, fresh, p, True)
                 return self.js(ssm_stock_scan.scan(data, Path(db_path).parent, p.get("mode","container")))
+            if path == "/api/jobs":
+                data = self.json_body(2*1024*1024)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    result = ssm_jobs.change(db, fresh["id"], data)
+                return self.js(result)
             if path == "/api/production":
                 data = self.json_body(512*1024)
                 with db:

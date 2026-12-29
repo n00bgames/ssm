@@ -366,6 +366,47 @@ dialog.interestScan{width:min(1000px,96vw);overflow-wrap:anywhere}
 #entityProfile .metric small:empty{display:none}
 #directoryTop .entry{flex-wrap:wrap}
 #directoryTop .entry .entityLink{flex:1 1 120px}
+.jobHeader,.jobShifts,.jobTabs,.jobDays{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.jobHeader{gap:16px;margin:0 0 18px;align-items:end}
+.jobHeader h2{margin:0}
+.jobHeader p{margin:6px 0 0}
+.jobHeader>*{min-width:0}
+.jobHeader label{max-width:min(100%,420px)}
+.jobCard>.row:first-child{padding-bottom:18px;border-bottom:1px solid var(--edge)}
+.jobShifts{margin:16px 0}
+.jobTabs{flex:1 1 180px}
+.jobCard button:not(.primary){min-height:36px;font-size:13px}
+.jobDays button,.jobTabs button{padding:6px 12px;border-radius:10px}
+.jobDays button[aria-pressed=true],.jobTabs button[aria-pressed=true]{color:var(--sun);border-color:var(--sun);background:#ffc21a14}
+.jobDays{margin-top:7px;gap:5px}
+.jobTiming>.grow:first-child{flex-basis:490px}
+.jobTiming label.grow{flex:0 1 120px}
+.jobPanels{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:22px 0 10px}
+.jobPanels>div{min-width:0}
+.jobPanels h3{margin:0}
+.jobPanels .row,.jobReadable h3{align-items:center;min-height:36px;margin-bottom:10px}
+.jobReadable ol,.jobSource textarea{display:block;margin:0;width:100%;height:clamp(240px,34vh,410px);overflow:auto;scrollbar-width:thin;background:var(--field);border-radius:12px}
+.jobSource textarea{font:13px/1.55 ui-monospace,Consolas,monospace;white-space:pre;tab-size:2}
+.jobSource small{display:block;margin-top:5px}
+.jobReadable ol{padding:0 14px 0 42px;border:1px solid var(--edge)}
+.jobReadable li::marker{color:var(--sun);font-variant-numeric:tabular-nums}
+.jobReadable li+li{border-top:1px solid var(--edge)}
+.jobReadable li div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 10px 6px;overflow-wrap:anywhere}
+.jobReadable li small{white-space:nowrap}
+.jobActions{align-items:center;border-top:1px solid var(--edge);padding-top:16px}
+.jobActions small{margin-right:auto;color:var(--gain)}
+@media(max-width:850px){
+  .jobPanels{grid-template-columns:minmax(0,1fr)}
+  .jobSource{grid-row:1}
+  .jobHeader>div{flex-basis:100%}
+  .jobCard .jobTiming label.grow{flex:1 1 100px}
+  .jobCard .jobSource .row h3{flex:1 1 100%}
+  .jobCard .row>label{min-width:0}
+}
+@media(max-width:560px){
+  .jobDays{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .jobDays button{font-size:12px;padding-inline:3px}
+}
 #editor:has(.scheduler){width:min(1060px,96vw)}
 .scheduler{border-top:1px solid var(--edge);padding-block:15px;min-width:0}
 .scheduler h3{margin:0}

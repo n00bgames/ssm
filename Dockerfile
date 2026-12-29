@@ -23,6 +23,7 @@ COPY ssm_editorial.py editorial_worker.py test_editorial.py ./
 COPY ssm_issues.py issues.js issues.css test_issues.py ./
 COPY ssm_stockpiles.py stockpiles.js test_stockpiles.py ./
 COPY ssm_projects.py projects.js test_projects.py ./
+COPY ssm_jobs.py jobs.js ./
 COPY ssm_branches.py ssm_stock_scan.py branches.js test_branches.py ./
 COPY ssm_properties.py properties.js test_properties.py ./
 COPY ssm_maps.py maps.js map-pins.js map-import.js map-stitch.js test_maps.py ./

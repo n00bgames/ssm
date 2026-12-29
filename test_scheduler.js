@@ -5,6 +5,16 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 const api=vm.createContext({TextEncoder});
 vm.runInContext(fs.readFileSync(__dirname+'/scheduler.js','utf8'),api);
+vm.runInContext(fs.readFileSync(__dirname+'/jobs.js','utf8'),api);
+test('job clipboard preserves exact decimal tokens and repeated priorities without shift metadata',()=>{
+  const item='{"activityTagId":21,"skillId":0,"interestId":0,"needId":0,"resourceId":7,"threshold":0.1234567890123456789}';
+  const raw='{\n  "priorities": ['+item+','+item+']\n}';
+  assert.equal(api.jobBlock(raw).json,raw);
+  assert.equal(api.jobBlock(raw).priorities.length,2);
+  assert.equal(api.jobBlock('['+item+']').json,'{"priorities":['+item+']}');
+  assert.throws(()=>api.jobBlock(raw.slice(0,-1)));
+  assert.throws(()=>api.jobBlock('{"priorities":[],"hours":8}'));
+});
 const p={activityTagId:30,skillId:30,interestId:0,needId:0,resourceId:25,threshold:0.20000000298023225};
 const plain=o=>JSON.parse(JSON.stringify(o));
 
