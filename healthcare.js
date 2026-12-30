@@ -127,6 +127,214 @@ function clinicalPanels(data,report){
   return group;
 }
 
+// Keep snapshots and flows separate. Missing rows must stay missing, even when
+// the same day includes a sale or use of another item.
+function activityWindow(days,span,complete){
+  const recorded=days.filter(d=>d.needs_hour!=null||d.activity_hours||d.stock_hour!=null||d.sim_hour!=null);
+  const end=recorded.filter(d=>!complete||d.activity_hours===24).at(-1)?.sim_day;
+  if(end==null)return [];
+  return recorded.filter(d=>d.sim_day<=end&&(!span||d.sim_day>end-span));
+}
+
+function activityRanks(days,medical){
+  const metrics=new Map();
+  for(const day of days){
+    const entries=medical?day.items:day.needs;
+    for(const [name,row] of Object.entries(entries||{})){
+      const value=medical?row.Used:row.satisfaction;
+      if(value==null&&(!medical||row.Made==null&&row.Stock==null))continue;
+      if(!metrics.has(name))metrics.set(name,{name,total:0,n:0,crisisDays:0,observed:0});
+      const m=metrics.get(name);
+      if(value==null)continue;
+      m.total+=value;m.n++;
+      if(row.crises!=null){m.observed++;if(row.crises>0)m.crisisDays++}
+    }
+  }
+  return Array.from(metrics.values(),m=>({...m,value:medical?(m.n?m.total:null):m.total*100/m.n}))
+    .sort((a,b)=>(medical?(b.value??-1)-(a.value??-1):a.value-b.value)||a.name.localeCompare(b.name));
+}
+
+function activityRows(days,medical,selected,resource){
+  return days.map(d=>{
+    if(medical){
+      const entries=selected?[d.items[selected]||{}]:Object.values(d.items);
+      return {tau:d.sim_day,hours:d.activity_hours,values:[
+        healthSum(entries,'Used'),healthSum(entries,'Made'),healthSum(entries,'Stock'),d.HealthThoughts
+      ]};
+    }
+    const need=d.needs?.[selected];
+    return {tau:d.sim_day,hours:d.activity_hours,values:[
+      need?.satisfaction==null?null:need.satisfaction*100,need?.crises,d.used?.[resource]
+    ]};
+  });
+}
+
+const activityValue=(n,pct=false)=>n==null?'—':pct?n.toFixed(1)+'%':fmt(n);
+
+// One time axis, independent scales. The cursor also visits gaps between exports.
+function activityPlot(rows,labels,medical){
+  const plot=el('div',undefined,'activityPlot'), readout=el('div',undefined,'activityReadout');
+  const canvas=el('canvas'), slider=el('input'), stamp=el('strong');
+  const first=rows[0].tau,last=rows.at(-1).tau,span=last-first;
+  const byDay=new Map(rows.map(r=>[r.tau,r]));
+  const palette=['#8bd8ed','#ffac79','#bddb76','#d3aff5'];
+  const lanes=labels.map((title,i)=>{
+    const values=rows.map(r=>r.values[i]).filter(v=>v!=null);
+    const pct=!medical&&i===0, line=pct||medical&&i>=2;
+    const box=el('div'), value=el('strong');
+    box.style.color=palette[i];
+    box.append(el('small',title),value);readout.append(box);
+    const top=values.length?Math.max(...values):0, bottom=values.length?Math.min(...values):0;
+    return {value,line,pct,has:values.length>0,color:palette[i],
+      max:pct?Math.max(10,Math.ceil(top/5)*5):Math.max(1,top),
+      min:pct?Math.max(0,Math.floor(bottom/5)*5-5):0};
+  });
+  const height=lanes.length*101+25;
+  canvas.style.height=height+'px';
+  canvas.setAttribute('aria-hidden','true');
+  slider.type='range';slider.min=first;slider.max=last;slider.value=last;
+  slider.setAttribute('aria-label','Inspect tau');
+  const footer=el('div',undefined,'activityCursor');
+  footer.append(stamp,slider);
+  plot.append(readout,canvas,footer);
+  const left=50,right=20;
+  function inspect(){
+    const tau=Number(slider.value), day=byDay.get(tau);
+    const coverage=day?(day.hours==null?'no activity hours':day.hours+'/24 activity hours'):'no observations';
+    stamp.textContent='τ '+tau+' · '+coverage;
+    lanes.forEach(({value,pct},i)=>value.textContent=activityValue(day?.values[i],pct));
+    slider.setAttribute('aria-valuetext',[stamp.textContent,...lanes.map((l,i)=>labels[i]+' '+l.value.textContent)].join(', '));
+    draw();
+  }
+  function draw(){
+    const width=canvas.clientWidth;
+    if(width<=left+right)return;
+    canvas.width=width*devicePixelRatio;canvas.height=height*devicePixelRatio;
+    const ctx=canvas.getContext('2d'), w=width-left-right;
+    ctx.scale(devicePixelRatio,devicePixelRatio);
+    ctx.font='11px "Segoe UI", sans-serif';
+    const x=t=>left+(span?(t-first)/span:.5)*w;
+    for(let k=1;k<rows.length;k++){
+      const prev=rows[k-1].tau,next=rows[k].tau;
+      if(next-prev<=1)continue;
+      ctx.fillStyle='#ffffff0c';
+      ctx.fillRect(x(prev+.5),0,x(next-.5)-x(prev+.5),height-25);
+    }
+    lanes.forEach(({color,min,max,has,pct,line},i)=>{
+      const base=i*101+87, y=v=>base-(v-min)/(max-min)*60;
+      ctx.textAlign='left';ctx.fillStyle=color;
+      ctx.fillText(labels[i],left,base-70);
+      ctx.textAlign='right';
+      for(const v of [min,max]){
+        ctx.fillStyle='#494943';ctx.fillRect(left,y(v),w,1);
+        ctx.fillStyle='#c3c1b7';
+        if(has)ctx.fillText(fmt(v)+(pct?'%':''),left-10,y(v)+4,left-12);
+      }
+      if(!has){ctx.textAlign='left';ctx.fillText('No observations',left+6,base-25);return}
+      ctx.fillStyle=ctx.strokeStyle=color;ctx.lineWidth=1.8;ctx.lineJoin='round';
+      let prior;
+      const bw=Math.max(1,Math.min(14,.68*w/Math.max(1,span)));
+      ctx.beginPath();
+      for(const r of rows){
+        const v=r.values[i];
+        if(v==null)continue;
+        const px=x(r.tau), py=y(v);
+        if(line){
+          if(prior===r.tau-1)ctx.lineTo(px,py);
+          else ctx.moveTo(px,py);
+          ctx.fillRect(px-1.4,py-1.4,2.8,2.8);
+        }else ctx.fillRect(px-bw/2,py,bw,Math.max(1.6,base-py));
+        prior=r.tau;
+      }
+      ctx.stroke();
+    });
+    ctx.fillStyle='#c3c1b7';ctx.textAlign='center';
+    for(const t of dayTicks(first,last,w,String(last).length*7+9))ctx.fillText('τ '+t,x(t),height-5);
+    const cursor=Number(slider.value);
+    ctx.fillStyle='#ffcd59';ctx.fillRect(x(cursor)-.5,4,1,height-29);
+  }
+  canvas.onpointermove=canvas.onpointerdown=e=>{
+    if(e.pointerType==='touch'&&e.type==='pointermove')return;
+    const pos=(e.clientX-canvas.getBoundingClientRect().left-left)/(canvas.clientWidth-left-right);
+    const tau=Math.round(first+pos*span);
+    if(tau!==Number(slider.value)){slider.value=tau;inspect()}
+  };
+  slider.oninput=inspect;
+  new ResizeObserver(draw).observe(canvas);
+  inspect();
+  return plot;
+}
+
+function activityPanel(source,medical){
+  const content=el('div',undefined,'activity'), period=el('select'), resource=el('select');
+  const status=el('p',undefined,'muted'), grid=el('div',undefined,'activityGrid');
+  const ranks=el('div',undefined,'activityRanks'), view=el('div',undefined,'activityView');
+  const controls=row(labeled('Time window',period));
+  option(period,'0','Whole report');
+  for(const n of [7,30,90])option(period,n,'Last '+n+' τ');
+  option(period,'full','30 τ ending at last 24-hour day');
+  const names=[...new Set(source.flatMap(d=>Object.keys(d.used||{})))].sort();
+  if(!medical&&names.length){
+    for(const name of names)option(resource,name,name);
+    if(names.includes('Clean Water (750ml)'))resource.value='Clean Water (750ml)';
+    controls.append(labeled('Resource used',resource));
+  }
+  grid.append(ranks,view);
+  content.append(controls,status,grid);
+  let selected=medical?'':source.some(d=>d.needs?.Water)?'Water':null;
+  function refresh(){
+    const full=period.value==='full';
+    const days=activityWindow(source,full?30:Number(period.value),full);
+    ranks.replaceChildren();view.replaceChildren();
+    if(!days.length){status.textContent='No matching statistics in this window.';return}
+    const first=days[0].sim_day,last=days.at(-1).sim_day;
+    const ranked=activityRanks(days,medical);
+    const partial=days.filter(d=>d.activity_hours!=null&&d.activity_hours<24).length;
+    status.textContent='τ '+first+'–'+last+'  ·  '+days.length+' of '+(last-first+1)+' τ observed  ·  '+partial+' with partial resource activity';
+    if(!medical&&!ranked.length){view.append(note('No needs recorded in this window.'));return}
+    if(!ranked.some(r=>r.name===selected))selected=medical?'':ranked[0].name;
+    const max=medical?Math.max(1,...ranked.map(r=>r.value)):100;
+    ranks.append(el('h3',medical?'Medical supplies used':'Mean satisfaction'));
+    if(medical)ranks.append(choice('', 'All supplies',healthSum(ranked,'value')));
+    else ranks.append(el('small','Right column · τ with crises / observed'));
+    function choice(name,title,value,ratio){
+      const b=el('button'), bar=el('i');
+      b.type='button';b.dataset.name=name;
+      b.setAttribute('aria-pressed',String(name===selected));
+      b.append(el('span',title),el('strong',activityValue(value,!medical)));
+      if(!medical)b.append(el('small',ratio));
+      if(name&&value!=null){bar.style.width=Math.min(100,100*value/max)+'%';b.append(bar)}
+      b.onclick=()=>{
+        selected=name;
+        for(const other of ranks.querySelectorAll('button'))other.setAttribute('aria-pressed',String(other===b));
+        update();
+      };
+      return b;
+    }
+    for(const r of ranked)ranks.append(choice(r.name,chartLabel(r.name),r.value,r.observed?r.crisisDays+' / '+r.observed:'—'));
+    function update(){
+      const points=activityRows(days,medical,selected,resource.value);
+      const labels=medical?['Units used','Units made','Stock','Health thoughts']:['Satisfaction','Crises','Units used'];
+      const title=medical?selected||'All medical supplies':chartLabel(selected)+(resource.value?'  ·  '+resource.value:'');
+      const detail=el('details');
+      detail.append(el('summary','Daily values'));
+      detail.ontoggle=()=>{
+        if(!detail.open||detail.children.length>1)return;
+        detail.append(table(points.map(p=>({'τ':p.tau,...Object.fromEntries(labels.map((k,i)=>
+          [k+(i===0&&!medical?' (%)':''),p.values[i]??null])), 'Activity hours':p.hours??null}))));
+      };
+      view.replaceChildren(el('h3',title),activityPlot(points,labels,medical),detail);
+    }
+    resource.onchange=update;
+    update();
+  }
+  period.onchange=refresh;refresh();
+  content.append(note((medical?'Health thoughts cover the whole society. Supply use can include self-care. ':
+    'Select a need and any resource to compare their timing. Recorded use can include production. ')+
+    'Each chart has its own scale. Snapshots use the last reading in each τ. A dash or gap means no reading. Activity hours count hours with any resource flow.'));
+  return panel(medical?'Medical consumption and stock':'Needs and consumption',content);
+}
+
 function healthView(data,report){
   const society=report.entity_kind==='society', box=el('div',undefined,'healthView');
   const supplies=data.supplies, sellers=data.sellers;
@@ -153,6 +361,7 @@ function healthView(data,report){
   if(society&&data.stock_hour==null&&data.skill_hour==null&&data.mood_hour==null&&demand==null&&produced==null&&healthSum(supplies,'Decayed')==null){
     box.append(note('No society statistics observed here. Check the date range or import a society statistics ZIP.'));
   }
+  if(society)box.append(activityPanel(data.days,true));
   const trends=supplyTrends(data,report,society);
   if(trends)box.append(trends);
   if(society){
@@ -167,11 +376,11 @@ function healthView(data,report){
   return box;
 }
 
-async function renderHealthcare(target,report,range){
-  const status=note('Loading healthcare data…');
+async function renderHealthcare(target,report,range,needs=false){
+  const status=note(needs?'Loading needs and consumption…':'Loading healthcare data…');
   target.append(status);
   try{
     const data=await api('/api/healthcare?'+range);
-    if(status.isConnected)status.replaceWith(healthView(data,report));
+    if(status.isConnected)status.replaceWith(needs?activityPanel(data.days,false):healthView(data,report));
   }catch(e){status.className='bad';status.textContent=e.message}
 }
