@@ -24,6 +24,18 @@ def _add(record, key, value):
         record[key] = record.get(key, 0) + value
 
 
+def _needs(db, scope, day):
+    where = "entity=? AND entity_kind=? AND sim_hour BETWEEN ? AND ?"
+    # A snapshot replaces the whole prior set, including needs that disappeared.
+    for hour, need, satisfaction, crises in db.execute(f"""
+            SELECT sim_hour,need,avg_satisfaction,crisis_count FROM needs
+            WHERE {where} ORDER BY sim_hour,need""", scope):
+        current = day(hour)
+        if current.get("needs_hour") != hour:
+            current.update(needs_hour=hour, needs={})
+        current["needs"][need] = {"satisfaction": satisfaction, "crises": crises}
+
+
 def summary(db, user, entity, kind, start=None, end=None):
     entity, kind = auth.require(db, user, "reports.view", entity, kind)
     if start is not None and end is not None and start > end:
@@ -39,7 +51,7 @@ def summary(db, user, entity, kind, start=None, end=None):
 
     def day(hour):
         tau = hour // 24
-        return days.setdefault(tau, {"sim_day": tau, "items": {}, "sales": []})
+        return days.setdefault(tau, {"sim_day": tau, "items": {}, "sales": [], "used": {}})
 
     def supply(name):
         return supplies.setdefault(name, {"Supply": name})
@@ -48,12 +60,18 @@ def summary(db, user, entity, kind, start=None, end=None):
         return day(hour)["items"].setdefault(name, {})
 
     if kind == "society":
+        _needs(db, scope, day)
+        hours = {}
         # Find the last stock observation in each tau across ALL resources. An
         # omitted item in the newest snapshot must not inherit yesterday's stock.
         stock = {}
         for hour, event, raw, qty in db.execute(f"""SELECT sim_hour,kind,resource,count
-                FROM resources WHERE {where} AND kind IN ('stock','made','used','decayed')""", scope):
+                FROM resources WHERE {where} AND kind IN ('stock','made','used','decayed','gathered')""", scope):
             current = day(hour)
+            if event != "stock":
+                hours.setdefault(hour // 24, set()).add(hour)
+            if event == "used":
+                _add(current["used"], raw, qty)
             name = ITEM_NAMES.get(raw.strip().casefold())
             if event == "stock":
                 tau = hour // 24
@@ -62,9 +80,11 @@ def summary(db, user, entity, kind, start=None, end=None):
                     stock[tau] = {}
                 if name and hour == current["stock_hour"]:
                     _add(stock[tau], name, qty)
-            elif name:
+            elif name and event != "gathered":
                 _add(item(hour, name), event.title(), qty)
                 _add(supply(name), event.title(), qty)
+        for tau, observed in hours.items():
+            days[tau]["activity_hours"] = len(observed)
         if stock:
             latest = max(stock)
             stock_hour = days[latest]["stock_hour"]

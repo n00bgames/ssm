@@ -540,7 +540,10 @@ if(state.tab==='Finances'){
   }
 }
 if(state.tab==='Population & economy'){if(!s.series.length)target.append(panel('Society statistics',el('p','No society statistics imported.')));else{target.append(metricChart(s.series,Object.keys(s.metric_changes),'Metric history'));target.append(panel('Period changes',table(Object.entries(s.metric_changes).map(([metric,v])=>({metric,...v})))),panel('Population events',table(s.population_events)),panel('Deaths',table(s.deaths)),panel('Latest wealth distribution',table(s.wealth_latest)))}}
-if(state.tab==='Workforce & needs'){for(let [title,key] of [['Latest skills','skills_latest'],['Latest needs','needs_latest'],['Latest mood contributions','mood_latest']])target.append(panel(title,table(s[key])))}
+if(state.tab==='Workforce & needs'){
+  renderHealthcare(target,d,state.appliedRange,true);
+  for(let [title,key] of [['Latest needs','needs_latest'],['Latest skills','skills_latest'],['Latest mood contributions','mood_latest']])target.append(panel(title,table(s[key])));
+}
 if(state.tab==='Healthcare'||state.tab==='Medical sales')renderHealthcare(target,d,state.appliedRange);
 if(state.tab==='Resources'){target.append(panel('Latest observed stock (not summed over time)',table(s.stock_latest)),panel('Recorded resource flow balance (not actual stock change)',table(s.resource_flow_summary)),panel('Period resource flows by resource and kind',table(s.resource_flows)));let note=el('p','Net stock change cannot be inferred from event totals alone: trade, transfers and other activity may not be represented. Missing observations are not zero.','muted');target.append(note)}
 if(state.tab==='Import history'){

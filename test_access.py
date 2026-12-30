@@ -1162,6 +1162,8 @@ class AccessTests(unittest.TestCase):
     def test_healthcare_last_snapshots_and_daily_flows(self):
         self.create()
         tables = {k: [] for k in STATISTICS}
+        tables["needs"] = [(2400, 100, "Food", .3, 4), (2400, 100, "Rest", .6, 0),
+                           (2405, 100, "Food", .45, 1), (2424, 101, "Rest", .65, 0)]
         tables["resources"] = [(2400, 100, "stock", "Bandage", 90),
                                (2401, 100, "stock", "Bandage", 7),
                                (2402, 100, "made", "Bandage", 8),
@@ -1187,6 +1189,16 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(data["supplies"], [{"Supply": "Bandage", "Used": 6, "Made": 8, "Decayed": 2},
                                             {"Supply": "Oxygen Mask", "Stock": 4}])
         self.assertEqual(data["days"][0]["items"]["Bandage"]["Stock"], 7)
+        self.assertEqual(data["days"][0]["used"], {"Bandage": 6, "Treated Wood": 1000})
+        self.assertEqual(data["days"][1]["used"], {})
+        self.assertEqual(data["days"][0]["activity_hours"], 3)
+        self.assertEqual(data["days"][1]["activity_hours"], 1)
+        self.assertEqual(data["days"][0]["needs_hour"], 2405)
+        self.assertEqual(data["days"][0]["needs"], {"Food": {"satisfaction": .45, "crises": 1}})
+        self.assertEqual(data["days"][1]["needs"], {"Rest": {"satisfaction": .65, "crises": 0}})
+        partial = self.request(url+"&start=2400&end=2402", self.user)["days"]
+        self.assertEqual(partial[0]["needs"]["Food"]["crises"], 4)
+        self.assertEqual(partial[0]["used"], {})
         self.assertEqual(data["days"][0]["MoodImpact"], -2.5)
         self.assertEqual(data["days"][0]["HealthThoughts"], 4)
         self.assertIsNone(data["days"][1]["MoodImpact"])
