@@ -107,6 +107,10 @@ class AccessTests(unittest.TestCase):
         self.request(path, self.user, memo, 403)
         self.request("/demo"+path, self.host, status=403)
         self.request(path+"/proof", self.user, status=403)
+        self.request(path+"?story=1&history=1", self.user, status=403)
+        self.request(path, self.user, {"action":"reanalyze", "id":1}, 403)
+        self.request(path, self.host, {"action":"reanalyze", "id":999}, 400)
+        self.request("/demo"+path+"?story=1", self.host, status=403)
         self.request("/demo"+path+"/proof", self.host, status=403)
         self.request(path, self.host, memo)
         team = self.request(path, self.host)["staff"]

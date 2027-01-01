@@ -1333,7 +1333,7 @@ async function editorialPage(id,params){
   if(!data.stories.length)page.append(note('No drafts on this page. The local worker checks for new material every three minutes.'));
   const names={shortlist:'Recommended',hold:'Needs verification',pass:'Passed over',
     selected:'Selected',rejected:'Rejected',pending:'Pending'};
-  for(const s of data.stories){
+  function storyCard(s,message=''){
     const author=people[s.reporter],card=el('article',undefined,'editorialStory '+s.verdict);
     const text=el('p',s.body,'wireText'),evidence=el('details'),heading=el('h3',s.headline);
     const label=s.decision==='pending'?names[s.verdict]:'Publisher · '+(s.decision==='hold'?'On hold':names[s.decision]);
@@ -1345,18 +1345,72 @@ async function editorialPage(id,params){
     const copy=button('Copy story',async()=>{
       await navigator.clipboard.writeText(s.headline+'\nBy '+author.name+'\n\n'+s.body);copy.textContent='Copied';
     });
-    const actions=row();
+    const actions=row(), queued=s.refresh?.state==='queued';
+    const status=note(message||(queued?'Queued for the local reporter and editor. Checking for updates…':s.refresh?.message||''));
+    status.setAttribute('role','status');
+    const replace=(next,msg)=>{
+      if(id===routeId&&card.isConnected)card.replaceWith(storyCard(next,msg));
+    };
+    const submit=async action=>{
+      const result=await post(path,{action,id:s.id,request:s.refresh?.id});
+      replace(result.story,result.message);
+    };
+    if(s.canRefresh){
+      if(queued){
+        actions.append(button('Cancel update',()=>submit('cancel')));
+        const poll=async()=>{
+          if(id!==routeId||!card.isConnected)return;
+          try{
+            const latest=await api(path+'?story='+s.id);
+            if(latest.refresh?.state!=='queued'||latest.refresh.id!==s.refresh.id)return replace(latest);
+            status.textContent='Queued since '+s.refresh.requested+' UTC. The local worker checks every three minutes when idle.';
+          }catch(e){status.textContent='Could not check the update. Retrying…'}
+          if(id===routeId&&card.isConnected)setTimeout(poll,8000);
+        };
+        setTimeout(poll,5000);
+      }else{
+        const reanalyze=button('Reanalyze',()=>{
+          if(s.decision!=='pending'&&!confirm('A successful update returns this story to Pending. The previous draft and decision stay in version history. Continue?'))return;
+          return submit('reanalyze');
+        });
+        reanalyze.title='Check the latest reports and ask the reporter and editor to update this private draft';
+        actions.append(reanalyze);
+      }
+    }
+    if(s.versions){
+      const history=el('details');
+      history.append(el('summary','Previous drafts ('+s.versions+')'));
+      history.ontoggle=async()=>{
+        if(!history.open||history.children.length>1)return;
+        const waiting=note('Loading previous drafts…');
+        history.append(waiting);
+        try{
+          const result=await api(path+'?story='+s.id+'&history=1');
+          for(const old of result.history){
+            const version=el('details');
+            version.append(el('summary',old.written+' UTC · '+old.headline),
+              el('p',old.body,'wireText'),note(old.source),el('p',old.evidence,'wireText'),
+              note('Editor · '+names[old.verdict]+' · '+old.reason),note('Publisher · '+old.decision));
+            history.append(version);
+          }
+        }catch(e){problem(e)}finally{waiting.remove()}
+      };
+      card.append(review,evidence,history);
+    }else card.append(review,evidence);
     for(const [decision,title] of [['selected','Select for paper'],['hold','Hold'],['rejected','Reject'],['pending','Reopen']]){
-      if(decision===s.decision)continue;
+      if(queued||decision===s.decision)continue;
       actions.append(button(title,async()=>{
-        await post(path,{id:s.id,decision});
+        await post(path,{id:s.id,decision,versions:s.versions});
         if(id===routeId)await refresh();
       }));
     }
     actions.append(copy);
-    card.append(review,evidence,artBrief(s),actions);
-    page.append(card);
+    card.append(artBrief(s));
+    if(status.textContent)card.append(status);
+    card.append(actions);
+    return card;
   }
+  for(const s of data.stories)page.append(storyCard(s));
   const pager=row();
   if(offset)pager.append(link('← Previous','newsroom?offset='+Math.max(0,offset-12)));
   if(data.more)pager.append(link('Next →','newsroom?offset='+(offset+12)));

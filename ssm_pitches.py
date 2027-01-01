@@ -10,7 +10,7 @@ def number(n):
     return f"{n:,.3f}".rstrip("0").rstrip(".")
 
 
-def freight(db):
+def freight(db, *, all_topics=False):
     # Export tax is evidence of exports. Shipping and missing recipients are not.
     # Never combine shipping and tax quantities: they may describe the same goods.
     last = db.execute("SELECT MAX(end_day) FROM reports WHERE report_kind='finance'").fetchone()[0]
@@ -38,7 +38,7 @@ def freight(db):
         blanks = sum(row[3] for row in days)
         peak, amount, *_ = max(days, key=lambda row: row[1])
         export = category == "Export Tax"
-        if count < 2 and volume < 50:
+        if not all_topics and count < 2 and volume < 50:
             continue
         units = number(volume)
         records = f"{count} entries" if count > 1 else "one entry"
@@ -70,7 +70,8 @@ def freight(db):
                     "Combined reports, completed entries with positive quantities only. "
                     "These figures don’t establish a destination or a single trader.")
         ranked.append((volume, days[-1][0], {"title": title, "body": body, "evidence": evidence}))
-    return [p for _, _, p in sorted(ranked, key=lambda row: row[:2], reverse=True)[:5]]
+    ranked.sort(key=lambda row: row[:2], reverse=True)
+    return [p for _, _, p in (ranked if all_topics else ranked[:5])]
 
 
 QUESTIONS = {
@@ -85,7 +86,7 @@ QUESTIONS = {
 }
 
 
-def local(db):
+def local(db, *, all_topics=False):
     leads = []
     for name, kind, selected in db.execute("SELECT entity,kind,metrics FROM showcase ORDER BY entity,kind"):
         for key in json.loads(selected):
@@ -112,35 +113,70 @@ def local(db):
                 continue
             end, start = max(points), min(points)
             a, b = points[start], points[end]
-            if number(a) == number(b):
+            flat = number(a) == number(b)
+            if flat and not all_topics:
                 continue
             label = LABELS[key]
             verb = "rose" if b > a else "fell"
             question = QUESTIONS.get(key, "What’s behind the change, and will it last?")
+            change = (f"was {number(a)} on both Tau {start} and Tau {end}" if flat else
+                      f"{verb} from {number(a)} on Tau {start} to {number(b)} on Tau {end}")
             leads.append({"title": f"{name} · {question}",
-                          "body": f"{label} in {name} {verb} from {number(a)} on Tau {start} "
-                                  f"to {number(b)} on Tau {end}. {question}",
+                          "body": f"{label} in {name} {change}. {question}",
                           "evidence": f"Selected {kind} metric · {label} · Last observation on each tau."})
-    return leads[:6]
+    return leads if all_topics else leads[:6]
 
 
 def ideas(db):
+    if db.in_transaction:
+        return _edition(db)
     with db:
         db.execute("BEGIN")
-        trade = freight(db)
-        stories = trade + local(db)
-        # One fictional aside at most, stable across refreshes of the same edition.
-        if trade and len(stories) >= 3:
-            day = db.execute("SELECT MAX(end_day) FROM reports WHERE report_kind='finance'").fetchone()[0]
-            story = trade[(day + 1) % len(trade)]
-            gossip = (
-                "Tammy reckons the Duck Drones know more than they’re letting on. "
-                "She offered to show this reporter their route on a map. It was my map.",
-                "Tammy’s theory involves a very large shed and a very small padlock. "
-                "She declined to explain how she knew the size of the padlock.",
-                "Our local source Tammy suspects a stockpile. Asked where she’d look first, "
-                "she suggested my desk. I’m still looking for the key.",
-            )
-            story["body"] += "\n\n" + gossip[day % len(gossip)]
-            story["evidence"] += " Tammy’s tip is fictional colour."
-        return stories
+        return _edition(db)
+
+
+def _edition(db):
+    trade = freight(db)
+    stories = trade + local(db)
+    # One fictional aside at most, stable across refreshes of the same edition.
+    if trade and len(stories) >= 3:
+        day = db.execute("SELECT MAX(end_day) FROM reports WHERE report_kind='finance'").fetchone()[0]
+        story = trade[(day + 1) % len(trade)]
+        gossip = (
+            "Tammy reckons the Duck Drones know more than they’re letting on. "
+            "She offered to show this reporter their route on a map. It was my map.",
+            "Tammy’s theory involves a very large shed and a very small padlock. "
+            "She declined to explain how she knew the size of the padlock.",
+            "Our local source Tammy suspects a stockpile. Asked where she’d look first, "
+            "she suggested my desk. I’m still looking for the key.",
+        )
+        story["body"] += "\n\n" + gossip[day % len(gossip)]
+        story["evidence"] += " Tammy’s tip is fictional colour."
+    return stories
+
+
+def latest_lead(db, source, evidence):
+    """Match pre-existing drafts from their generated source and evidence, never AI prose."""
+    if not source.startswith("SSM · "):
+        return None
+    title = source.removeprefix("SSM · ")
+    facts = evidence.splitlines()[-1] if evidence else ""
+    if facts.startswith("Selected "):
+        # The question alone isn't unique. Include the entity, kind and metric.
+        return next((lead for lead in local(db, all_topics=True)
+                     if lead["title"] == title and lead["evidence"] == facts), None)
+    category = facts.partition(" · ")[0]
+    if category not in ("Export Tax", "Global Shipping"):
+        return None
+    def product(label):
+        if category == "Global Shipping":
+            return label.rpartition(" to the tune of ")[0] or None
+        return label
+    target = product(title)
+    if target:
+        # Match ordinary assignments exactly, including any edition-specific aside.
+        for leads in (lambda: ideas(db), lambda: freight(db, all_topics=True)):
+            for lead in leads():
+                if lead["evidence"].startswith(category+" · ") and product(lead["title"]) == target:
+                    return lead
+    return None

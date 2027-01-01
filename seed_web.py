@@ -410,6 +410,8 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
             if path == "/api/admin/issues/preview":
                 return self.send(ssm_issues.reader(db, int(p["id"]), admin=True), "text/html; charset=utf-8")
             if path == "/api/admin/editorial":
+                if p.get("story"):
+                    return self.js(ssm_editorial.read_story(db, int(p["story"]), p.get("history") == "1"))
                 return self.js(ssm_editorial.desk(db, int(p.get("offset", 0))))
             if path == "/api/admin/editorial/proof":
                 return self.js(ssm_editorial.proof(db))
