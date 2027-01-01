@@ -66,6 +66,12 @@ The optional host worker uses local Ollama and its installed `dolphin-mistral:la
 4. Open **Staff & memory** to see each beat and save continuing guidance. The database retains stories, editorial decisions and notes. The worker uses up to four recent stories per reporter and four across all beats for the editor. Memory is context for writing, never evidence or training data. Use **Inbox** for original scans.
 5. Compare the draft with its evidence. The editor can recommend, hold or pass over a story. Local checks flag some unsupported claims. Models and scans can still be wrong. The Host can select, hold, reject or reopen a story. Nothing here publishes an article. Selection and notes persist in SQLite and its backups.
 
+### Refresh a data story
+
+On the **Editorial desk**, choose **Reanalyze** on an SSM data story. The Host can check an existing draft against the latest imported figures, even if it has dropped out of the top pitches. The desk matches the original metric and entity or freight category and product. It reports unchanged figures, missing sources and existing matches without requesting duplicate copy. Tips and newspaper scans have no statistics feed.
+
+The local reporter and editor handle requests ahead of ordinary inbox assignments. You can leave the page while they work. Use **Cancel update** to keep the current draft. If the figures change during drafting, the worker checks again. A successful update keeps the story number, saves the old text, evidence and decision under **Previous drafts**, and returns the new version to Pending. Review it before selecting it again. Published issues stay unchanged.
+
 If the queue appears idle, verify the local Ollama service and model, run the one-shot command in a terminal, and check Docker access. An incomplete model response can leave a manual review notice in the queue.
 
 ## Make a newspaper proof

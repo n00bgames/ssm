@@ -97,3 +97,10 @@ class PitchTests(unittest.TestCase):
         self.assertEqual(sum("Tammy" in s["body"] for s in stories), 1)
         for private in ("Private sender", "Hidden", "Gold", "BusinessCount", "89 on Tau"):
             self.assertNotIn(private, str(stories))
+        shipping = next(s for s in stories if s["evidence"].startswith("Global Shipping"))
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("UPDATE raw_transactions SET resource_amount=12 WHERE resource='Glass'")
+            updated = ssm_pitches.latest_lead(db, "SSM · "+shipping["title"], shipping["evidence"])
+            self.assertTrue(db.in_transaction)
+            self.assertIn("Glass to the tune of 12 units", updated["title"])

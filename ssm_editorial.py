@@ -31,6 +31,13 @@ def initialize(db):
         written TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, model TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS editorial_byline ON editorial_stories(reporter,id);
+      CREATE TABLE IF NOT EXISTS editorial_refresh (
+        id INTEGER PRIMARY KEY, story INTEGER NOT NULL REFERENCES editorial_stories(id),
+        requested TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, state TEXT NOT NULL DEFAULT 'queued',
+        message TEXT NOT NULL DEFAULT '', previous TEXT
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS editorial_one_refresh ON editorial_refresh(story) WHERE state='queued';
+      CREATE INDEX IF NOT EXISTS editorial_refresh_history ON editorial_refresh(story,id);
     """)
 
 
@@ -76,14 +83,49 @@ def memory(db, staff):
     return {"note": note[0] if note else "", "previous": [dict(row) for row in rows]}
 
 
+def prepare(db, job):
+    for role, key in (("writer", job["reporter"]), ("editor", "editor")):
+        name, beat, voice = STAFF[key]
+        job[role] = dict(name=name, beat=beat, voice=voice, **memory(db, key))
+    return job
+
+
+def refreshed_assignment(db, story):
+    lead = ssm_pitches.latest_lead(db, story["source"], story["evidence"])
+    if not lead:
+        return None, "No current figures for this topic. Check the report imports and showcase selection."
+    evidence = lead["body"] + "\n" + lead["evidence"]
+    if evidence == story["evidence"]:
+        return None, "The latest figures already match this draft."
+    fresh = assignment(story["reporter"], "SSM · " + lead["title"], evidence, "data")
+    other = db.execute("SELECT id FROM editorial_stories WHERE fingerprint=?", (fresh["fingerprint"],)).fetchone()
+    if other:
+        return None, f"Draft #{other[0]} already covers the latest figures."
+    return fresh, ""
+
+
+def finish(db, request, state, message, previous=None):
+    db.execute("UPDATE editorial_refresh SET state=?,message=?,previous=? WHERE id=? AND state='queued'",
+               (state, message, previous, request))
+
+
 def next_job(db):
+    # Rebuild immediately before inference. A worker restart can pick up the same
+    # request. Only the still-queued request and matching evidence can be filed.
+    for request, sid in db.execute("SELECT id,story FROM editorial_refresh WHERE state='queued' ORDER BY id").fetchall():
+        story = db.execute("SELECT * FROM editorial_stories WHERE id=?", (sid,)).fetchone()
+        fresh, message = refreshed_assignment(db, story)
+        if not fresh:
+            with db:
+                finish(db, request, "stopped", message)
+            continue
+        fresh["fingerprint"] = f"refresh:{request}:" + fresh["fingerprint"]
+        fresh["reanalysis"] = True
+        return prepare(db, fresh)
     for job in assignments(db):
         if db.execute("SELECT 1 FROM editorial_stories WHERE fingerprint=?", (job["fingerprint"],)).fetchone():
             continue
-        for role, key in (("writer", job["reporter"]), ("editor", "editor")):
-            name, beat, voice = STAFF[key]
-            job[role] = dict(name=name, beat=beat, voice=voice, **memory(db, key))
-        return job
+        return prepare(db, job)
     return None
 
 
@@ -93,23 +135,77 @@ def clean(value, limit):
     return value.strip()
 
 
+def copy_fields(data):
+    if data["verdict"] not in ("shortlist", "hold", "pass"):
+        raise ValueError("Invalid editor verdict.")
+    return (clean(data["headline"], 240), clean(data["body"], 8000), data["verdict"],
+            clean(data["reason"], 1500), clean(data["model"], 100))
+
+
+def file_refresh(db, request, digest, data):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        story = db.execute("""SELECT s.* FROM editorial_stories s JOIN editorial_refresh r ON r.story=s.id
+                              WHERE r.id=? AND r.state='queued'""", (request,)).fetchone()
+        if not story:
+            return {"status": "withdrawn"}
+        fresh, message = refreshed_assignment(db, story)
+        if not fresh:
+            finish(db, request, "stopped", message)
+            return {"status": "withdrawn"}
+        if fresh["fingerprint"] != digest:
+            return {"status": "superseded"}  # Worker will retry against the new evidence.
+        try:
+            fields = copy_fields(data)
+            if fields[0].startswith("Review needed · ") or data.get("failed"):
+                raise ValueError("Incomplete draft.")
+        except (KeyError, ValueError):
+            finish(db, request, "failed", "The writer could not finish the update. Your draft is unchanged. Try again.")
+            return {"status": "failed"}
+        finish(db, request, "updated", "Updated with fresh figures. Review the new draft before selecting it.",
+               json.dumps(dict(story)))
+        db.execute("""UPDATE editorial_stories SET fingerprint=?,source=?,evidence=?,headline=?,body=?,
+                      verdict=?,reason=?,model=?,written=CURRENT_TIMESTAMP,decision='pending' WHERE id=?""",
+                   (digest, fresh["source"], fresh["evidence"], *fields, story["id"]))
+        return {"status": "updated"}
+
+
 def file_story(db, data):
     # Recheck that the source is still present and eligible after local inference.
     key = data["fingerprint"]
+    if key.startswith("refresh:"):
+        _, request, digest = key.split(":", 2)
+        return file_refresh(db, int(request), digest, data)
     source = next((s for s in assignments(db) if s["fingerprint"] == key), None)
     if not source:
         return {"status": "withdrawn"}
-    verdict = data["verdict"]
-    if verdict not in ("shortlist", "hold", "pass"):
-        raise ValueError("Invalid editor verdict.")
     with db:
         saved = db.execute("""INSERT INTO editorial_stories
             (fingerprint,reporter,source,evidence,headline,body,verdict,reason,model)
             VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(fingerprint) DO NOTHING""",
-            (key, source["reporter"], source["source"], source["evidence"],
-             clean(data["headline"], 240), clean(data["body"], 8000), verdict,
-             clean(data["reason"], 1500), clean(data["model"], 100)))
+            (key, source["reporter"], source["source"], source["evidence"], *copy_fields(data)))
     return {"status": "filed" if saved.rowcount else "duplicate"}
+
+
+def story_details(db, row, history=False):
+    story = dict(row)
+    story["canRefresh"] = story["source"].startswith("SSM · ")
+    latest = db.execute("""SELECT id,state,message,requested FROM editorial_refresh
+                           WHERE story=? ORDER BY id DESC LIMIT 1""", (row["id"],)).fetchone()
+    story["refresh"] = dict(latest) if latest else None
+    story["versions"] = db.execute("SELECT COUNT(*) FROM editorial_refresh WHERE story=? AND previous IS NOT NULL",
+                                   (row["id"],)).fetchone()[0]
+    if history:
+        story["history"] = [json.loads(r[0]) for r in db.execute("""SELECT previous FROM editorial_refresh
+            WHERE story=? AND previous IS NOT NULL ORDER BY id DESC""", (row["id"],))]
+    return story
+
+
+def read_story(db, sid, history=False):
+    row = db.execute("SELECT * FROM editorial_stories WHERE id=?", (sid,)).fetchone()
+    if not row:
+        raise ValueError("Draft unavailable.")
+    return story_details(db, row, history)
 
 
 def desk(db, offset=0):
@@ -120,7 +216,7 @@ def desk(db, offset=0):
                          FROM editorial_stories ORDER BY decision!='pending',
                          CASE verdict WHEN 'shortlist' THEN 1 WHEN 'hold' THEN 2 ELSE 3 END,
                          id DESC LIMIT 13 OFFSET ?""", (offset,)).fetchall()
-    return {"staff": team, "stories": [dict(row) for row in rows[:12]], "more": len(rows)>12}
+    return {"staff": team, "stories": [story_details(db, row) for row in rows[:12]], "more": len(rows)>12}
 
 
 def proof(db):
@@ -134,6 +230,21 @@ def proof(db):
 
 
 def update(db, data):
+    if data.get("action") in ("reanalyze", "cancel"):
+        sid = int(data["id"])
+        story = read_story(db, sid)
+        if not story["canRefresh"]:
+            raise ValueError("Only SSM data stories can be reanalyzed.")
+        current = story["refresh"]
+        if data["action"] == "cancel":
+            db.execute("UPDATE editorial_refresh SET state='cancelled',message='Update cancelled.' "
+                       "WHERE story=? AND id=? AND state='queued'", (sid, int(data["request"]),))
+        elif not current or current["state"] != "queued":
+            fresh, message = refreshed_assignment(db, story)
+            if not fresh:
+                return {"story": story, "message": message}
+            db.execute("INSERT INTO editorial_refresh(story) VALUES(?)", (sid,))
+        return {"story": read_story(db, sid)}
     if "staff" in data:
         staff, note = data["staff"], data["note"]
         if staff not in STAFF or not isinstance(note, str) or len(note)>1200:
@@ -141,6 +252,11 @@ def update(db, data):
         db.execute("INSERT OR REPLACE INTO editorial_notes VALUES(?,?)", (staff, note.strip()))
     else:
         decision = data["decision"]
+        story = read_story(db, int(data["id"]))
+        if story["refresh"] and story["refresh"]["state"] == "queued":
+            raise ValueError("Wait for the update or cancel it before changing the decision.")
+        if data.get("versions", 0) != story["versions"]:
+            raise ValueError("The story changed. Refresh the desk and review it first.")
         if decision not in ("pending", "selected", "hold", "rejected"):
             raise ValueError("Unknown publisher decision.")
         if not db.execute("UPDATE editorial_stories SET decision=? WHERE id=?",
