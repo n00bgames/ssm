@@ -100,6 +100,7 @@ function renderStockpiles(target,range,property=null){
     function details(item,focus){
       selected=item.resource;
       const box=el('div',undefined,'panel'),title=el('h2',item.resource),first=item.history[0],last=item.history.at(-1);
+      withItemIcon(title,item.resource);
       title.tabIndex=-1;
       const close=button('Close',()=>{selected='';detail.replaceChildren();search.focus({preventScroll:true})});
       const head=row(title,flag(item),close);head.classList.add('stockHead');
@@ -197,7 +198,7 @@ function renderStockpiles(target,range,property=null){
         const tr=el('tr'),name=el('td'),status=el('td');
         const open=button(x.resource,()=>details(x,true),'stockOpen');
         if(x.goal)open.title='On the watchlist';
-        name.append(open);status.append(flag(x));tr.append(name,status);
+        name.append(withItemIcon(open,x.resource));status.append(flag(x));tr.append(name,status);
         for(const value of [x.quantity,x.goal?.minimum,x.goal?.target,x.replenish,x.rate==null?'—':signed(x.rate),eta(x),x.history.length+'/'+data.days]){
           tr.append(el('td',fmt(value),'num'));
         }

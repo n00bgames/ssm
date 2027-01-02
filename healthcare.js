@@ -30,7 +30,7 @@ function supplyDetail(point,key,full){
   }else{
     for(const item of items.slice(0,3)){
       const line=el('div',undefined,'paymentLine');
-      line.append(el('span',item.Supply),el('strong',fmt(item[key])));
+      line.append(withItemIcon(el('span',item.Supply),item.Supply),el('strong',fmt(item[key])));
       view.append(line);
     }
     if(items.length>3||sales)view.append(el('small',sales?'Open for seller details':'Open for all supplies'));
@@ -301,7 +301,9 @@ function activityPanel(source,medical){
       const b=el('button'), bar=el('i');
       b.type='button';b.dataset.name=name;
       b.setAttribute('aria-pressed',String(name===selected));
-      b.append(el('span',title),el('strong',activityValue(value,!medical)));
+      const label=el('span',title);
+      if(medical&&name)withItemIcon(label,name);
+      b.append(label,el('strong',activityValue(value,!medical)));
       if(!medical)b.append(el('small',ratio));
       if(name&&value!=null){bar.style.width=Math.min(100,100*value/max)+'%';b.append(bar)}
       b.onclick=()=>{

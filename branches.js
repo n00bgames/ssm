@@ -124,7 +124,7 @@ function renderBranches(root,data,refreshBranch){
   for(const b of data.branches)header.append(el('th',b.name+(b.tau==null?' · No count':' · τ '+b.tau),'num'));
   for(const [name,total] of Object.entries(data.combined).sort(([a],[b])=>a.localeCompare(b))){
     const tr=el('tr');
-    tr.append(el('td',name),el('td',fmt(total),'num'));
+    tr.append(withItemIcon(el('td',name),name),el('td',fmt(total),'num'));
     for(const b of data.branches)tr.append(el('td',fmt(Object.hasOwn(b.stock,name)?b.stock[name]:null),'num'));
     body.append(tr);
   }
@@ -279,13 +279,13 @@ function renderCounts(root,panel,data,active,refreshBranch,actions,all){
         const block=el('div',undefined,'stockStack'),supply=el('input',undefined,'itemName'),qty=el('input',undefined,'stackQty');
         supply.required=true;supply.maxLength=128;supply.value=item.resource||'';supply.setAttribute('list',names.id);
         qty.type='number';qty.min=0;qty.max=1000000000;qty.required=true;qty.value=item.quantity??'';
-        const fields=row(labeled('Item',supply),labeled('Units',qty),button('Remove',()=>{block.remove();dirty=true;recalculate()}));
+        const fields=row(labeled('Item',itemField(supply)),labeled('Units',qty),button('Remove',()=>{block.remove();dirty=true;recalculate()}));
         block.append(fields);
         if(suggestions.length){
           block.choices=suggestions.map(m=>m.name);
           const options=el('div',undefined,'row stockMatches');
           for(const m of suggestions){
-            const choice=button(m.name,()=>{supply.value=m.name;dirty=true;recalculate()});
+            const choice=button(m.name,()=>{supply.value=m.name;supply.dispatchEvent(new Event('input',{bubbles:true}))});
             if(m.icon){
               const img=el('img');img.alt='';img.src=scopedUrl('/api/crafting/icon?id='+encodeURIComponent(m.icon));
               choice.prepend(img);

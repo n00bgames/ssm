@@ -38,6 +38,13 @@ def crafting():
             "guide": dict(id=6, name="Brewing Basics", category="Books",
                           book=dict(skill="brew", low=1, high=10)),
             "tin": dict(id=11, name="River Tin", category="Materials"),
+            "bandage": dict(id=21, name="Bandage", category="Remedies"),
+            "compress": dict(id=22, name="Cold Compress", category="Remedies"),
+            "salve": dict(id=23, name="Healing Salve", category="Remedies"),
+            "pills": dict(id=24, name="Antibiotics", category="Remedies"),
+            "splint": dict(id=25, name="Splint", category="Remedies"),
+            "timber": dict(id=26, name="Timber", category="Materials"),
+            "grain": dict(id=27, name="Grain", category="Materials"),
         },
         "skills": {
             "garden": dict(id=7, name="Garden Lore", category="Gardening", max=30, xp=240),
@@ -71,6 +78,13 @@ def crafting_icon(key):
         "guide.svg": "M12 12H50V53H12Z M22 12V53M29 23H43M29 32H39",
         "garden.svg": "M31 54V26M31 45Q6 45 9 25Q31 28 31 45Q35 25 55 25Q54 47 31 45M31 26Q15 17 31 6Q49 17 31 26Z",
         "brew.svg": "M23 8H41M28 8V26L12 51H52L36 26V8M22 36H42",
+        "bandage.svg": "M9 42L42 9Q55 2 60 19L23 56Q4 61 9 42Z M19 32L33 46M32 19L46 33",
+        "compress.svg": "M14 12H50L54 52H10Z M32 18V46M20 25L44 39M20 39L44 25",
+        "salve.svg": "M12 23H52V47Q52 53 46 53H18Q12 53 12 47Z M9 13H55V23H9Z M32 29V46M24 37H40",
+        "pills.svg": "M11 34L34 11C47 -1 65 17 53 30L30 53C17 65 -1 47 11 34Z M22 23L41 42",
+        "splint.svg": "M18 7H30V57H18Z M35 7H47V57H35Z M12 17H53V25H12Z M12 39H53V47H12Z",
+        "timber.svg": "M6 33L38 7L57 17V33L26 58L6 48Z M6 33L26 43L57 17M26 43V58M12 39L20 43",
+        "grain.svg": "M32 57V24M32 26Q20 15 32 6Q44 15 32 26 M32 38Q13 36 13 20Q31 23 32 38 M32 49Q51 47 51 31Q33 34 32 49",
     }
     if key in shapes:
         return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'

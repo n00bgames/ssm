@@ -163,11 +163,15 @@ const projects=(()=>{
     meter.setAttribute('aria-label','Tasks delivered');
     const caption=demoMode?'Willow Basin · Goal of 150':active?'Work order · '+p.id:p.status==='complete'?'Completed':'Cancelled';
     panel.append(el('small',caption,'projectKicker'),el('h3',p.title),
-      el('p',num(p.units)+' × '+p.product+' requested · '+(observed?num(observed.quantity)+' observed'+
-        (observed.reserved?' · '+num(observed.reserved)+' reserved':''):'No matching stock count')),
+      withItemIcon(el('p',num(p.units)+' × '+p.product+' requested · '+(observed?num(observed.quantity)+' observed'+
+        (observed.reserved?' · '+num(observed.reserved)+' reserved':''):'No matching stock count')),p.product),
       meter,el('strong',done+' delivered · '+promised+' promised · '+(p.tasks.length-promised-done)+' open','projectTally'));
     const holds=Object.entries(p.holds);
-    if(holds.length)panel.append(note('Reserved here · '+holds.map(([name,n])=>num(n)+' × '+name).join(' · ')));
+    if(holds.length){
+      const reserved=note('Reserved here');
+      for(const [name,n] of holds)reserved.append(' · ',withItemIcon(el('span',num(n)+' × '+name),name));
+      panel.append(reserved);
+    }
     if(active&&stock.snapshot!==p.snapshot)panel.append(el('p','Inventory changed. Review reservations before using this plan. Deliveries are unchanged.','bad'));
     for(const [i,t] of p.tasks.entries())panel.append(taskRow(t,i,p,board,c,roster,send));
     if(board.manage&&active){

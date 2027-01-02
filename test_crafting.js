@@ -17,6 +17,22 @@ test('merge a clipped block with its complete reading and preserve different wee
 });
 const {craftBatch,craftTime,skillPath,indexCrafting,skillLevels,matchRecipe,trainingRecipes}=require('./crafting.js');
 
+test('item columns use unambiguous catalog icons without rewriting report labels',()=>{
+  const {itemIconKey,itemColumn}=require('./crafting.js');
+  const catalog=indexCrafting({items:{
+    a:{name:'Iron Ore',icon:'ore.png'},b:{name:'IRON ORE',icon:'ore.png'},
+    c:{name:'Chest',icon:'red.png'},d:{name:'Chest',icon:'blue.png'},e:{name:'Chest',icon:'red.png'},
+    f:{name:'Clean Water (750ml)',icon:'water.png'},g:{name:'Bandage'}
+  },skills:{},recipes:[]});
+  const key=value=>itemIconKey(catalog.itemIcons,value);
+  assert.equal(key('  iron  Ore '),'ore.png');
+  for(const name of ['Clean Water (750mI)','Clean Water (750m1)','Clean Water (750 ml)'])
+    assert.equal(key(name),'water.png');
+  for(const value of ['Chest','Bandage','Iron','Clean Water (500ml)','',null,0])assert.equal(key(value),null);
+  for(const column of ['Supply','Item','item','resource','Product'])assert.ok(itemColumn(column));
+  for(const column of ['Type','Seller','resource_amount','Items crafted','category','recipient'])assert.ok(!itemColumn(column));
+});
+
 test('training follows explicit XP skills independently from prerequisites, treatments and books',()=>{
   const base={inputs:[],outputs:[['pot',1]],machines:[],skill:'clay',level:1};
   const early={...base,trains:['glaze','glaze']};
