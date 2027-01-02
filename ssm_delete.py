@@ -64,12 +64,16 @@ def preview(db, data):
             reports=rows("""SELECT r.id,r.department FROM department_reports r
                 JOIN departments d ON d.id=r.department WHERE d.entity=? ORDER BY r.id"""))
     market = list(r[0] for r in db.execute("SELECT id FROM market_imports WHERE entity=? ORDER BY id", (name,))) if kind == "society" and action == "entity" else []
-    snapshot = [action, target, data.get("id"), imports, rules, links, goals, branches, projects, pending[0] if pending else None,
+    hospital = []
+    if action == "entity":
+        column = "entity" if kind == "society" else "business"
+        hospital = [r[0] for r in db.execute(f"SELECT id FROM hospital_stock WHERE {column}=? ORDER BY id", (name,))]
+    snapshot = [action, target, data.get("id"), imports, rules, links, goals, branches, projects, hospital, pending[0] if pending else None,
                 government, market,
                 listing[0] if listing else None,
                 hashlib.sha256(logo[0]).hexdigest() if logo else None]
     revision = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
-    return {"revision": revision, "confirm": selected, "imports": len(imports), "stockpiles": len(goals), "branches":len(branches), "market":len(market),
+    return {"revision": revision, "confirm": selected, "imports": len(imports), "stockpiles": len(goals), "branches":len(branches), "market":len(market), "hospital":len(hospital),
             "government": {"departments": len(government["departments"]),
                            "reports": len(government["reports"])} if government else None,
             "projects": len(projects), "rules": len(rules), "links": len(links), "logo": bool(logo or pending), "public": bool(listing)}
@@ -111,6 +115,7 @@ def remove(db, data, token):
                 db.execute(f"DELETE FROM {table} WHERE entity=? AND kind=?", target)
             db.execute("DELETE FROM image_reviews WHERE kind=? AND target=?", (kind, name))
             if kind == "society":
+                db.execute("DELETE FROM hospital_stock WHERE entity=?", (name,))
                 db.execute("DELETE FROM society_logos WHERE entity=?", (name,))
                 db.execute("DELETE FROM stockpile_goals WHERE entity=?", (name,))
                 db.execute("DELETE FROM society_projects WHERE entity=?", (name,))
@@ -118,6 +123,7 @@ def remove(db, data, token):
                 db.execute("DELETE FROM market_imports WHERE entity=?", (name,))
                 db.execute("UPDATE business_links SET society=NULL WHERE society=?", (name,))
             else:
+                db.execute("DELETE FROM hospital_stock WHERE business=?", (name,))
                 db.execute("DELETE FROM business_logos WHERE entity=?", (name,))
                 db.execute("DELETE FROM stock_branches WHERE entity=?", (name,))
                 db.execute("DELETE FROM business_links WHERE entity=?", (name,))

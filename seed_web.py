@@ -42,6 +42,7 @@ import ssm_registration as registration
 import ssm_commands
 import ssm_delete
 import ssm_healthcare
+import ssm_hospital
 from ssm_showcase import Showcase
 
 ROOT = Path(__file__).resolve().parent
@@ -75,6 +76,7 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
         ssm_stockpiles.initialize(db)
         ssm_production.initialize(db)
         ssm_properties.initialize(db)
+        ssm_hospital.initialize(db)
         ssm_maps.initialize(db)
         ssm_commands.initialize(db)
     limiter = auth.LoginLimiter()
@@ -366,6 +368,11 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                               "/api/stockpiles/planning": ssm_stockpiles.planning}.get(path, ssm_stockpiles.summary)
                     result = reader(db, user, p)
                 return self.js(result)
+            if path == "/api/hospital-stock":
+                with db:
+                    db.execute("BEGIN")
+                    result = ssm_hospital.handle(db, user, p)
+                return self.js(result)
             if path == "/api/healthcare":
                 with db:
                     db.execute("BEGIN")
@@ -570,6 +577,18 @@ def make_server(db_path, port=28467, host="127.0.0.1"):
                     if not fresh:
                         raise auth.AuthError("Sign in required.", 401)
                     result = ssm_projects.change(db, fresh, data)
+                return self.js(result)
+            if path in ("/api/hospital-stock", "/api/stockpiles/csv"):
+                data = self.json_body(4*1024*1024 if path.endswith("/csv") else 512*1024)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    fresh = auth.current(db, token)
+                    if not fresh:
+                        raise auth.AuthError("Sign in required.", 401)
+                    if path == "/api/hospital-stock":
+                        result = ssm_hospital.handle(db, fresh, data, write=True)
+                    else:
+                        result = ssm_branches.preview_csv(db, fresh, data)
                 return self.js(result)
             if path == "/api/stockpiles":
                 # Drafts may contain up to 100 bounded JPEG review previews.

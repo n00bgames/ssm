@@ -514,6 +514,7 @@ function deleteButton(entity,kind,report){
       if(info.stockpiles)form.append(note(info.stockpiles+' shared stockpile target(s) will be deleted.'));
       if(info.projects)form.append(note(info.projects+' society project(s) and their reservations will be deleted.'));
       if(info.market)form.append(note(info.market+' market imports and their orders will be deleted.'));
+      if(info.hospital)form.append(note(info.hospital+' linked Hospital Stock snapshots will be deleted.'));
       if(info.government)form.append(note('Government, positions, assignments, job links, '+info.government.departments+' departments and '+info.government.reports+' department finance reports will be deleted. Personal jobs will remain.'));
       if(info.branches)form.append(note(info.branches+' branch(es), including their counts and targets, will be deleted.'));
       if(info.logo)form.append(note('Its '+kind+' logo and any pending replacement will be deleted.'));

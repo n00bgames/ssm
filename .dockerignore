@@ -70,6 +70,7 @@
 !charts.js
 !healthcare.js
 !ssm_healthcare.py
+!ssm_hospital.py
 !sections.css
 !requirements.txt
 !login.html

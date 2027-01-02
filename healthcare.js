@@ -358,6 +358,7 @@ function healthView(data,report){
   const metrics=cards(totals);
   if(!society)metrics.classList.add('salesCards');
   box.append(metrics);
+  if(society&&!demoMode)box.append(hospitalStock(report.entity));
   if(society&&data.stock_hour==null&&data.skill_hour==null&&data.mood_hour==null&&demand==null&&produced==null&&healthSum(supplies,'Decayed')==null){
     box.append(note('No society statistics observed here. Check the date range or import a society statistics ZIP.'));
   }
@@ -383,4 +384,134 @@ async function renderHealthcare(target,report,range,needs=false){
     const data=await api('/api/healthcare?'+range);
     if(status.isConnected)status.replaceWith(needs?activityPanel(data.days,false):healthView(data,report));
   }catch(e){status.className='bad';status.textContent=e.message}
+}
+
+// Scanner counts use their own import times. They never enter chart totals.
+function hospitalStock(entity){
+  const url='/api/hospital-stock', body=el('div',undefined,'hospitalStock');
+  const status=note('Loading linked inventories…'), view=el('div');
+  status.role='status';
+  body.append(status,view);
+  let request=0;
+  async function load(query={},message=''){
+    const id=++request;
+    view.replaceChildren();
+    status.className='muted';
+    status.textContent='Loading linked inventories…';
+    try{
+      const data=await api(url+'?'+new URLSearchParams({entity,...query}));
+      if(id!==request)return;
+      status.textContent=message;
+      render(data,id);
+    }catch(e){
+      if(id!==request)return;
+      status.className='bad';status.textContent=e.message;
+      view.append(button('Reload Hospital Stock',()=>load()));
+    }
+  }
+  function render(data,id){
+    const {links,link,history,revision,selected}=data;
+    const {kind,key}=link, scope={entity,kind,key}, current=selected===revision;
+    const kindSelect=el('select'), destination=el('select'), dates=el('select');
+    const label=c=>c.name+(['seedling','building'].includes(c.kind)?' · #'+c.key:'');
+    for(const type of ['society','business','building','seedling','cultivator']){
+      const available=links.some(c=>c.kind===type);
+      option(kindSelect,type,labelFor(type)+(available?'':' · none available'));
+      kindSelect.lastChild.disabled=!available;
+    }
+    kindSelect.value=kind;
+    const fill=()=>{
+      destination.replaceChildren();
+      for(const c of links.filter(c=>c.kind===kindSelect.value).sort((a,b)=>a.name.localeCompare(b.name)))
+        option(destination,c.key,label(c));
+    };
+    fill();destination.value=key;
+    kindSelect.onchange=()=>{fill();destination.onchange()};
+    destination.onchange=()=>load({kind:kindSelect.value,key:destination.value});
+    const controls=row(labeled('Link to',kindSelect),labeled('Linked record',destination));
+    view.append(controls);
+    if(history.length){
+      for(const h of history)option(dates,h.id,(h.id===revision?'Latest · ':'')+
+        new Date(h.imported.replace(' ','T')+'Z').toLocaleString());
+      dates.value=String(selected);
+      dates.onchange=()=>load({...scope,snapshot:dates.value});
+      controls.append(labeled('Imported · all dates',dates));
+    }
+    const visibility=link.private?'Private to your account.':link.business?
+      'Visible to readers of both '+entity+' and '+link.business+'.':'Visible to readers of '+entity+'.';
+    view.append(note(visibility+' Scanner snapshots are separate from society statistics and the report date range.'));
+    const output=el('div'), start=el('div'), feedback=el('p','','bad');
+    feedback.role='alert';
+    view.append(start,feedback,output);
+    const send=(action,csv)=>post(url,{...scope,link,revision,action,csv});
+    const remove=button('Remove latest',async()=>{
+      if(confirm('Remove the latest Hospital Stock snapshot for '+label(link)+'? Earlier snapshots will remain.')){
+        const result=await send('remove');
+        if(id===request)await load(scope,result.message);
+      }
+    },'danger');
+    if(link.editable&&current){
+      const file=el('input');
+      file.type='file';file.accept='.csv,text/csv';
+      const preview=button('Preview CSV',async()=>{
+        feedback.textContent='';
+        const source=file.files[0];
+        if(!source){feedback.textContent='Choose the stock CSV from Medical Supplies.';return}
+        if(source.size>128*1024){feedback.textContent='Choose a CSV up to 128 KiB.';return}
+        file.disabled=remove.disabled=true;
+        try{
+          const csv=await source.text(), result=await send('preview',csv);
+          if(id!==request)return;
+          if(result.message){status.textContent=result.message;return}
+          start.hidden=true;
+          for(const s of [kindSelect,destination,dates])s.disabled=true;
+          const save=button('Import snapshot',async()=>{
+            cancel.disabled=true;
+            try{
+              const result=await send('import',csv);
+              if(id===request)await load(scope,result.message);
+            }catch(e){feedback.textContent=e.message}
+            finally{cancel.disabled=false}
+          },'primary');
+          const cancel=button('Cancel preview',()=>load(scope));
+          output.replaceChildren(el('h3','Preview · '+labelFor(kind)+' · '+label(link)),
+            note('This becomes the latest count for this record. Only rows in the file are included. Earlier snapshots stay in history.'),
+            row(save,cancel),hospitalTable(result.rows,data.rows));
+        }catch(e){feedback.textContent=e.message}
+        finally{file.disabled=remove.disabled=false}
+      },'primary');
+      start.append(row(labeled('SMSS · Export stock CSV',file),preview,...(revision?[remove]:[])));
+    }else if(!current)start.append(button('Go to latest snapshot',()=>load(scope)));
+    else start.append(note('Read only. Importing requires stockpile access for this record.'));
+    output.append(data.rows.length?hospitalTable(data.rows):note('No Hospital Stock snapshot for this record yet.'));
+  }
+  load();
+  return panel('Hospital Stock',body);
+}
+
+function hospitalTable(items,previous){
+  const box=el('div'), filters=row(), filter=el('select'), type=el('select'), search=el('input'), results=el('div');
+  const available=items.filter(r=>r.count>0).length, units=items.reduce((s,r)=>s+r.count,0);
+  const before=new Map((previous||[]).map(r=>[r.supply.toLowerCase(),r.count]));
+  for(const value of ['All supplies','In stock','Missing'])option(filter,value,value);
+  for(const value of ['All types',...new Set(items.map(r=>r.type))])option(type,value,value);
+  search.type='search';search.placeholder='Find a supply';
+  const draw=()=>{
+    const rows=items.filter(r=>(type.selectedIndex===0||r.type===type.value)&&
+      (filter.selectedIndex===0||Boolean(r.count)===(filter.selectedIndex===1))&&
+      r.supply.toLowerCase().includes(search.value.trim().toLowerCase())).map(r=>{
+        const record={Supply:r.supply,Type:r.type,'On hand':r.count,Status:r.count?'In stock':'Missing'};
+        const old=before.get(r.supply.toLowerCase());
+        if(before.size)record.Change=old==null?null:r.count-old;
+        return record;
+      });
+    results.replaceChildren(rows.length?table(rows):note('No supplies match these filters.'));
+  };
+  filter.onchange=type.onchange=search.oninput=draw;
+  filters.append(labeled('Stock status',filter),labeled('Supply type',type),labeled('Search',search));
+  box.append(cards([['Units',units],['In stock',available,'Supply types'],['Missing',items.length-available,'Zero counted']]),
+    note('Missing means zero counted in this scan. Unlisted items are unknown.'+(before.size?' Change compares with the latest saved count.':'')),
+    filters,results);
+  draw();
+  return box;
 }

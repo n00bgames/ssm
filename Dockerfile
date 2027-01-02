@@ -15,7 +15,7 @@ ENV OMP_THREAD_LIMIT=1
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 COPY ssm_profiles.py ssm_showcase.py ssm_delete.py charts.js sections.js sections.css ./
-COPY healthcare.js ssm_healthcare.py scheduler.js ./
+COPY healthcare.js ssm_healthcare.py ssm_hospital.py scheduler.js ./
 COPY ssm_scan.py scan.js test_scan.py ssm_interests.py interest-scanner.js ./
 COPY ssm_demo.py ssm_backup.py ./
 COPY ssm_newsroom.py ssm_pitches.py test_newsroom.py ./
