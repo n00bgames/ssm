@@ -180,6 +180,10 @@ The UTF-8 CSV uses **Supply, Type, On hand, Status**. Include one row per supply
 
 Readers need View reports for the selected society. Its stockpile managers can import society counts. Business records and their buildings also require access to the business, with business stockpile permission for changes. Buildings follow their lot's access rules. Private buildings, Seedlings and Cultivators are available only to their owner. Hosts can manage shared inventories. Check the visibility message before importing.
 
+## Item icons
+
+Tables display the installed crafting catalog's icons alongside supply, resource and item names. A muted package marks unavailable or ambiguous artwork. Matching ignores case and extra spaces and handles scanned milliliter labels. Names, quantities, sorting and CSV exports stay unchanged. The public demo uses original example illustrations. Catalog data via [TacoSeed](https://seed.tacobuild.com/). SEED game data and images belong to Klang.
+
 ## Society stockpiles
 
 Open **Societies → Stockpiles** with access to the society’s reports. Import a society statistics ZIP to populate the supply list. Select a supply to view its history and set a shared minimum and target. The Host can delegate **Manage stockpile targets** to a role or person with **View reports** for that society. Removing a target preserves inventory history. Deleting a society removes its watchlist.

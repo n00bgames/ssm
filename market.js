@@ -50,7 +50,7 @@ async function marketPage(id,params){
     const {category,item}=rowData;
     const orders=await api(path+'?'+new URLSearchParams({entity,category,item}));
     if(turn!==request||id!==routeId)return;
-    detail.replaceChildren(row(el('h3',category+' · '+item,'grow'),button('Close',()=>{detail.hidden=true})));
+    detail.replaceChildren(row(withItemIcon(el('h3',category+' · '+item,'grow'),item),button('Close',()=>{detail.hidden=true})));
     for(const n of [1,2]){
       const entries=orders.filter(o=>o.sequence===n);
       if(!entries.length)continue;

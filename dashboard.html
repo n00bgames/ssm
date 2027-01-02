@@ -485,7 +485,8 @@ function table(rows,action){
       }
       for(const {key,cls} of columns){
         const value=key==='sender'||key==='recipient'||key==='counterparty'?item[key]?.trim()||'—':fmt(item[key]);
-        tr.append(el('td',value,cls));
+        const cell=el('td',value,cls);
+        tr.append(itemColumn(key)?withItemIcon(cell,item[key]):cell);
       }
       body.append(tr);
     }

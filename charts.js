@@ -47,7 +47,7 @@ function paymentLine(item,full){
   if(parties)desc.append(el('span',parties));
   const meta=[commodity];
   if(full)meta.push('Sim hour '+item.sim_hour,item.status);
-  if(meta.some(Boolean))desc.append(el('small',meta.filter(Boolean).join(' · ')));
+  if(meta.some(Boolean))desc.append(withItemIcon(el('small',meta.filter(Boolean).join(' · ')),item.resource));
   row.append(desc,el('strong',(incoming?'+':'−')+fmt(item.amount),incoming?'good':'bad'));
   return row;
 }

@@ -150,7 +150,7 @@ function productionEditor(query,branch,report,history,refresh,initialFile){
     numeric(qty,item.quantity);qty.placeholder='Units';qty.setAttribute('aria-label','Units');
     const remove=button('×',()=>{line.remove();change()});
     remove.setAttribute('aria-label','Remove row');
-    line.append(resource,qty,remove);lists[key].append(line);
+    line.append(itemField(resource),qty,remove);lists[key].append(line);
   }
   for(const [key,name] of [['produced','Produced items'],['used','Used resources']]){
     const side=el('section');
@@ -174,7 +174,7 @@ function productionEditor(query,branch,report,history,refresh,initialFile){
     change();
   }
   function read(key){
-    return [...lists[key].children].map(line=>({resource:line.children[0].value.trim(),quantity:line.children[1].valueAsNumber}));
+    return [...lists[key].children].map(line=>({resource:line.querySelector('.itemField input').value.trim(),quantity:line.children[1].valueAsNumber}));
   }
   function change(){
     dirty=true;reviewed.checked=false;

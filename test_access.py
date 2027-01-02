@@ -156,6 +156,8 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.request("/api/crafting", self.user), local)
         demo = self.request("/demo/api/crafting", self.host)
         self.assertTrue(demo["recipes"])
+        for item in demo["items"].values():
+            self.assertIn(b"<svg", self.request("/demo/api/crafting/icon?id="+item["icon"]))
         self.assertNotEqual(demo["version"], "local-only")
         self.request("/demo/api/crafting", self.host, {}, 403)
         self.request("/demo/crafting.js")

@@ -1,5 +1,31 @@
 'use strict';
 
+// Reports and scans have display names, not the catalog's repository keys.
+// Never use a guessed recipe, category or first match for conflicting art.
+const iconName=name=>name.normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ').replace(/(\d) ml\)/g,'$1ml)');
+function indexItemIcons(items){
+  const icons=new Map();
+  for(const item of items.values()){
+    if(!item.icon||!item.name)continue;
+    const name=iconName(item.name);
+    icons.set(name,icons.has(name)&&icons.get(name)!==item.icon?null:item.icon);
+  }
+  return icons;
+}
+
+function itemIconKey(icons,value){
+  if(typeof value!=='string')return null;
+  const name=iconName(value);
+  if(icons.has(name))return icons.get(name);
+  // The scanner occasionally reads the lower-case L in a volume as I or 1.
+  const volume=name.replace(/\s*\((\d+)\s*m[i1l]\)$/, ' ($1ml)');
+  return icons.get(volume)??null;
+}
+
+function itemColumn(key){
+  return /^(item|resource|supply|product)$/i.test(key);
+}
+
 // Index by repository identifier, since numeric IDs and display names can collide.
 function indexCrafting(data){
   const items=new Map(Object.entries(data.items)), skills=new Map(Object.entries(data.skills));
@@ -30,7 +56,7 @@ function indexCrafting(data){
   const linked=new Set([...unlocks.keys(),...books.keys()]);
   for(const r of data.recipes)for(const key of r.trains||[])linked.add(key);
   const tree=skillTree(skills,linked);
-  return {items,skills,names,tree,made,used,machines,unlocks,training,remedies,books,recipes:data.recipes,
+  return {items,itemIcons:indexItemIcons(items),skills,names,tree,made,used,machines,unlocks,training,remedies,books,recipes:data.recipes,
     interestRevisions:new Map(Object.entries(data.interestRevisions||{})),
     interests:new Map(Object.entries(data.interests||{})),interestActivities:new Map(Object.entries(data.interestActivities||{})),
     version:data.version,count:data.recipes.length};
@@ -152,7 +178,8 @@ function craftTime(seconds,runs){
   return [Math.floor(n/3600)+'h',Math.floor(n%3600/60)+'m',n%60+'s'].filter(v=>!/^0[hms]$/.test(v)).join(' ');
 }
 
-if(typeof module!=='undefined')module.exports={indexCrafting,trainingRecipes,skillPath,craftBatch,craftTime,profileSkill,skillLevels,matchRecipe};
+if(typeof module!=='undefined')module.exports={indexCrafting,trainingRecipes,skillPath,craftBatch,craftTime,profileSkill,skillLevels,matchRecipe,
+  indexItemIcons,itemIconKey,itemColumn};
 
 let pendingCatalog;
 async function getCrafting(){
@@ -177,6 +204,30 @@ function illustrate(node,record,size=24){
   img.src=scopedUrl('/api/crafting/icon?id='+encodeURIComponent(record.icon));
   node.prepend(img);
   return node;
+}
+
+// Leave text and accessible names intact. Reuse the catalog promise and the
+// existing lazy, session-scoped image loader (including the isolated demo).
+function itemBadge(name){
+  const badge=el('span',undefined,'itemBadge');
+  badge.setAttribute('aria-hidden','true');
+  if(name?.trim())getCrafting().then(catalog=>{
+    const icon=catalog&&itemIconKey(catalog.itemIcons,name);
+    if(icon&&badge.isConnected)illustrate(badge,{icon},24);
+  }).catch(()=>{}); // The package silhouette also works without a catalog.
+  return badge;
+}
+
+function withItemIcon(node,name){
+  if(typeof name==='string'&&name.trim())node.prepend(itemBadge(name));
+  return node;
+}
+
+function itemField(input){
+  const wrap=el('span',undefined,'itemField');
+  wrap.append(itemBadge(input.value),input);
+  input.addEventListener('input',()=>wrap.firstChild.replaceWith(itemBadge(input.value)));
+  return wrap;
 }
 
 function skillAnchor(key,skill,level,showLevel=true){
