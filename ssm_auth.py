@@ -13,10 +13,10 @@ CAPABILITIES = {"reports.view": "View reports", "reports.post": "Post reports",
                 "transactions.sender": "View transaction sender",
                 "transactions.recipient": "View transaction recipient",
                 "business.logo": "Manage business logo",
-                "business.stockpiles": "Manage branches, counts, production and targets (requires View reports)",
+                "business.stockpiles": "Manage branches, counts, hospital stock, production and targets (requires View reports)",
                 "society.logo": "Manage society logo", "society.link": "List society for business assignment",
                 "society.market": "Upload market CSV",
-                "society.stockpiles": "Manage stockpile targets (requires View reports)",
+                "society.stockpiles": "Manage stockpile targets and society hospital stock (requires View reports)",
                 "society.projects": "Manage projects (Leaders by default, requires View reports, excludes Guests)"}
 SESSION_SECONDS = 12 * 3600
 _PASSWORD_SLOTS = threading.BoundedSemaphore(2)

@@ -482,6 +482,23 @@ dialog.interestScan{width:min(1000px,96vw);overflow-wrap:anywhere}
   .scheduler .eventPane .row button{flex:0 1 auto}
 }
 .healthView>h2{margin:24px 0 8px;font-size:23px}
+.hospitalStock .row{align-items:end;gap:12px;margin:12px 0}
+.hospitalStock .row label{min-width:0;flex:1 1 180px;margin:0}
+.hospitalStock .row input,.hospitalStock .row select{width:100%;min-width:0}
+.hospitalStock .cards{grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));margin-top:18px}
+.hospitalStock .tablewrap{max-height:360px}
+.hospitalStock p:empty{display:none}
+.hospitalStock p{overflow-wrap:anywhere}
+@media(max-width:600px){
+  .hospitalStock .row label{flex-basis:100%}
+  .hospitalStock .tablewrap :is(th,td){white-space:normal;padding:8px 4px;overflow-wrap:anywhere;font-size:12px}
+  .hospitalStock .tablewrap table{width:100%;min-width:0;table-layout:fixed}
+  .hospitalStock .tablewrap :is(th,td):first-child{width:32%}
+}
+.branchCsv{margin:16px 0}
+.branchCsv input{width:100%;min-width:0}
+.branchCsv .grow{min-width:0;flex:1 1 240px}
+.branchCsv p:empty{display:none}
 .healthView>.muted{margin:0 0 18px}
 .healthView .panel label,.healthView .panel h3{margin:18px 0 10px}
 .healthView .row label{margin:0}

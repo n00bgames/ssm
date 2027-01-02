@@ -274,6 +274,98 @@ class AccessTests(unittest.TestCase):
             bad = {"name": "Test", "skills": [skills[1] | {"level": invalid}]}
             self.request("/api/seedlings", self.user, {"profile": bad}, 400)
 
+    def test_hospital_stock_links_snapshots_and_privacy(self):
+        self.create()
+        url = "/api/hospital-stock"
+        get = url+"?entity=Oak"
+        self.request(get, self.user, status=403)
+        self.request(get, status=401)
+        self.request("/demo"+get, status=403)
+        self.rule("role:citizen", "society", {"reports.view":"allow"})
+        with closing(connect(self.path)) as db, db:
+            db.execute("INSERT INTO cultivators(owner,name) VALUES(?,'Pine')", (self.uid,))
+            sid = db.execute("INSERT INTO seedlings(owner,profile) VALUES(?,?)",
+                             (self.uid, json.dumps({"name":"Sprout"}))).lastrowid
+            bid = db.execute("""INSERT INTO properties(owner,kind,name,usage,location,cultivator,society,revision)
+                VALUES(?,'building','Clinic','Residential','','','Oak','r')""", (self.uid,)).lastrowid
+        data = self.request(get, self.user)
+        self.assertEqual({c["kind"] for c in data["links"]}, {"society","building","cultivator","seedling"})
+        self.assertFalse(data["link"]["editable"])
+        csv_text = '\ufeffSupply,Type,On hand,Status\r\n"Test, kit","Equipment",7,In stock\r\nGel,First Aid,0,Missing\r\n'
+        def payload(view, **extra):
+            target = view["link"]
+            return dict(dict(entity="Oak", link=target, kind=target["kind"], key=target["key"],
+                             revision=view["revision"], action="import", csv=csv_text), **extra)
+        self.request(url, self.user, payload(data), 403)
+        self.rule("role:citizen", "society", {"society.stockpiles":"allow"})
+        self.rule("role:citizen", "business", {"reports.view":"allow", "business.stockpiles":"allow"})
+        data = self.request(get, self.user)
+        self.assertEqual(len(data["links"]), 5)
+        for text in ["", "Supply,Type,On hand,Status\n", csv_text+"gel,Medication,4,In stock\n",
+                     csv_text.replace(",7,", ",-1,"), csv_text.replace(",7,", ",1.2,"),
+                     csv_text.replace("Missing","In stock"), csv_text.replace("Equipment","Tools")]:
+            self.request(url, self.user, payload(data, csv=text), 400)
+        for link in data["links"]:
+            query = get+f'&kind={link["kind"]}&key={link["key"]}'
+            view = self.request(query, self.user)
+            self.assertEqual(view["rows"], [])
+            preview = self.request(url, self.user, payload(view, action="preview"))
+            self.assertEqual([r["count"] for r in preview["rows"]], [0, 7])
+            self.assertFalse(self.request(query, self.user)["history"])
+            self.request(url, self.user, payload(view))
+            self.request(url, self.user, payload(view), 409)
+            saved = self.request(query, self.user)
+            self.assertEqual(saved["rows"], preview["rows"])
+            self.request(url, self.user, payload(saved))
+            self.assertEqual(len(self.request(query, self.user)["history"]), 1)
+            if link["private"]:
+                self.request(query, self.host, status=403)
+        saved = self.request(get, self.user)
+        self.request(url, self.user, payload(saved, csv=csv_text.replace(",7,", ",15,")))
+        previous = self.request(get+f'&snapshot={saved["revision"]}', self.user)
+        self.assertEqual(previous["rows"][1]["count"], 7)
+        self.request(get+f'&kind=business&key=Oak&snapshot={saved["revision"]}', self.user, status=404)
+        current = self.request(get, self.user)
+        self.assertEqual(current["rows"][1]["count"], 15)
+        self.request(url, self.user, payload(current, action="remove"))
+        self.assertEqual(self.request(get, self.user)["revision"], saved["revision"])
+        self.rule("role:citizen", "business", {"reports.view":"deny"})
+        self.request(get+"&kind=business&key=Oak", self.user, status=403)
+        with closing(connect(self.path)) as db, db:
+            db.execute("UPDATE cultivators SET name='Ash' WHERE owner=?", (self.uid,))
+            db.execute("DELETE FROM properties WHERE id=?", (bid,))
+            db.execute("DELETE FROM seedlings WHERE id=?", (sid,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM hospital_stock").fetchone()[0], 3)
+        self.assertEqual(self.request(get+"&kind=cultivator&key=Ash", self.user)["rows"], saved["rows"])
+
+    def test_branch_inventory_csv_review(self):
+        self.create()
+        path = "/api/stockpiles"
+        scope = dict(entity="Oak", kind="business")
+        self.request(path, self.host, dict(**scope, action="createBranch", name="Clinic"))
+        with closing(connect(self.path)) as db:
+            branch = db.execute("SELECT id FROM stock_branches WHERE entity='Oak'").fetchone()[0]
+        data = dict(scope, branch=branch, csv='\ufeffLocation,Container,Load,Capacity,Supply,Quantity\r\n'
+                    'North,"Box, 1",3.5,40,Tiles,4\r\nNorth,"Box, 1",3.5,40,Tiles,5\r\nNorth,Box 2,,,Pipes,2\r\n')
+        self.rule("role:citizen", "business", {"reports.view":"allow"})
+        self.request(path+"/csv", self.user, data, 403)
+        self.rule("role:citizen", "business", {"business.stockpiles":"allow"})
+        self.request(path+"/csv", self.user, dict(data, branch=branch+1), 404)
+        for text in ["", "Supply,Type,On hand,Status\nGel,Medication,3,In stock",
+                     data["csv"].replace("Pipes,2","Pipes,-1"), data["csv"].replace("North,Box","South,Box"),
+                     data["csv"].replace("40,Tiles,4","50,Tiles,4")]:
+            self.request(path+"/csv", self.user, dict(data, csv=text), 400)
+        preview = self.request(path+"/csv", self.user, data)
+        with closing(connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM branch_stocktakes").fetchone()[0], 0)
+        self.assertEqual(len(preview["containers"]), 2)
+        self.assertEqual(preview["containers"][0]["load"], 3.5)
+        count = dict(scope, branch=branch, tau=100, containers=preview["containers"], action="saveCount", complete=True)
+        self.request(path, self.user, count)
+        self.request(path, self.user, count, 409)
+        summary = self.request(path+f"?entity=Oak&kind=business&branch={branch}", self.user)
+        self.assertEqual(summary["combined"], {"Tiles":9, "Pipes":2})
+
     def test_shared_market_upload_grants_and_history(self):
         self.create()
         url = "/api/market?entity=Oak"

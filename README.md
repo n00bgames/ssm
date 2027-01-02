@@ -172,6 +172,14 @@ Supply `--end-day` for a nonstandard report filename. CLI analytics accepts `--s
 - Browse and filter every time-indexed raw dataset (200 rows/page) and export up to one million filtered canonical rows per CSV. Category summary originals remain in the database; canonical categories are recalculated from transactions. All original rows, including duplicates, remain in each archived source.
 - Select entity and tau range. The dashboard uploads reports to the SSM server you are using. All users of that instance share its database.
 
+## Hospital Stock
+
+Open **Societies → Healthcare → Hospital Stock**. Select a linked record, choose the **Export stock CSV** file from the SEED Medical Supplies Scanner (SMSS), preview the quantities and confirm **Import snapshot**. The CSV does not identify its destination. Each saved snapshot belongs to one record in the selected society. Use the import date selector to revisit older counts. Removing the latest snapshot restores the previous one.
+
+The UTF-8 CSV uses **Supply, Type, On hand, Status**. Include one row per supply. Type is Medication, First Aid or Equipment. Use In stock for positive whole quantities and Missing for zero. Limits are 500 rows and 128 KiB. Reimporting the same latest count leaves totals unchanged. Unlisted items are unknown. Filter by supply type, name and stock status. These scans remain independent of society statistics and the report date filter.
+
+Readers need View reports for the selected society. Its stockpile managers can import society counts. Business records and their buildings also require access to the business, with business stockpile permission for changes. Buildings follow their lot's access rules. Private buildings, Seedlings and Cultivators are available only to their owner. Hosts can manage shared inventories. Check the visibility message before importing.
+
 ## Society stockpiles
 
 Open **Societies → Stockpiles** with access to the society’s reports. Import a society statistics ZIP to populate the supply list. Select a supply to view its history and set a shared minimum and target. The Host can delegate **Manage stockpile targets** to a role or person with **View reports** for that society. Removing a target preserves inventory history. Deleting a society removes its watchlist.
@@ -181,6 +189,10 @@ The 7, 30 and 90 tau windows end at the latest stock snapshot within the selecte
 **To restock** is the positive difference between target and observed stock. If inventory trails the latest imported society report in the selected range by 48 simulation hours or more, SSM pauses recommendations. Dates refer to imported game time. The demo has a fictional clinic shortfall at `/demo/#societies?tab=stockpiles`.
 
 ## Business branches and inventory
+
+For a full branch count, choose **Export business CSV** in SEED Scanners and select one location. In SSM go to **Businesses → Stockpiles**, select the branch and use **Import business CSV**. Review all containers, edit split or overlapping groups and set the count date. Save a draft or confirm the review and finish the count. Only finished counts update stock totals. The screenshot and manual entry options remain available.
+
+The UTF-8 business file requires **Container, Supply, Quantity**. Optional columns are **Location, Load, Capacity**. Use one row per stack. Repeated item rows count separately. Give distinct containers unique names and keep load and capacity consistent within a container. One file covers one location, up to 2 MiB, 100 containers and 200 stacks per container. Use the medical totals file only in Hospital Stock.
 
 Open **Businesses → Branches & stock**. The Host can grant **View reports** and **Manage branches, counts and targets** for a particular business. Its branches share those permissions. A business owner or linked society does not automatically gain report access. Only the Host can delete a branch.
 

@@ -1,8 +1,11 @@
 """Business stocktakes. Keep finance, society snapshots and individual branches independent."""
 from collections import defaultdict
 import base64
+import csv
 import io
 import json
+import math
+import re
 import secrets
 from PIL import Image
 
@@ -112,6 +115,47 @@ def checked_containers(entries, complete=True):
                 result["reported"] = n
         containers.append(result)
     return containers
+
+
+def preview_csv(db, user, data):
+    """Populate the existing review editor. Only saveCount can change inventory."""
+    entity = access(db, user, data, True)
+    branch(db, entity, data["branch"])
+    text = data.get("csv")
+    if not isinstance(text, str) or len(text.encode("utf-8")) > 2*1024*1024 or "\ufffd" in text:
+        raise ValueError("Choose a UTF-8 business inventory CSV up to 2 MiB.")
+    reader = csv.reader(io.StringIO(text.removeprefix("\ufeff"), newline=""), strict=True)
+    headers = [s.strip().lower() for s in next(reader, [])]
+    required = {"container", "supply", "quantity"}
+    if len(headers) != len(set(headers)) or not required <= set(headers) <= required | {"location", "load", "capacity"}:
+        raise ValueError("Use the business CSV with Container, Supply and Quantity. Import medicine totals in Hospital Stock.")
+    containers = {}
+    site = None
+    for cells in reader:
+        if not any(c.strip() for c in cells):
+            continue
+        line = reader.line_num
+        if len(cells) != len(headers):
+            raise ValueError(f"Check the column count on row {line}.")
+        row = dict(zip(headers, (c.strip() for c in cells)))
+        location = label(row["location"]) if row.get("location") else ""
+        if site is not None and site != location:
+            raise ValueError("Import one location per branch count.")
+        site = location
+        name = label(row["container"])
+        values = {}
+        for field in ("load", "capacity"):
+            if row.get(field):
+                if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", row[field]) or not math.isfinite(float(row[field])):
+                    raise ValueError(f"Check {field} on row {line}.")
+                values[field] = float(row[field])
+        container = containers.setdefault(name, dict(name=name, items=[], **values))
+        if any(container.get(k) != values.get(k) for k in ("load", "capacity")):
+            raise ValueError(f"Conflicting load or capacity on row {line}. Check the container name.")
+        if not re.fullmatch(r"[0-9]{1,10}", row["quantity"]):
+            raise ValueError(f"Check the whole quantity on row {line}.")
+        container["items"].append(dict(resource=label(row["supply"]), quantity=int(row["quantity"])))
+    return dict(location=site, containers=checked_containers(list(containers.values())))
 
 
 def totals(containers):

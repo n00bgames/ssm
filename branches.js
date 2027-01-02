@@ -106,7 +106,7 @@ function renderBranches(root,data,refreshBranch){
   if(data.editable)bar.append(button('Add branch',()=>edit(null),'primary'));
   else panel.append(note('Read only. Ask a Host for permission to manage branches, counts, production and targets to scan screenshots.'));
   if(!active){
-    panel.append(note(data.editable?'Add a branch to paste inventory screenshots or enter counts. Each branch has its own containers, history and targets.':'No branches have been added yet.'));
+    panel.append(note(data.editable?'Add a branch to import a business CSV, scan screenshots or enter counts. Each branch has its own containers, history and targets.':'No branches have been added yet.'));
     return;
   }
   for(const b of data.branches){
@@ -149,6 +149,24 @@ function renderCounts(root,panel,data,active,refreshBranch,actions,all){
   const scope=property?{property:active.id}:{kind:'business',entity:data.entity,branch:active.id};
   if(data.editable)actions.insertBefore(button('New count',()=>openCount(null),'primary'),actions.querySelector('button'));
   panel.append(actions);
+  if(data.editable&&!property){
+    const file=el('input'), message=el('p','','bad');
+    file.type='file';file.accept='.csv,text/csv';message.role='alert';
+    const preview=button('Import business CSV',async()=>{
+      message.textContent='';
+      const source=file.files[0];
+      if(!source){message.textContent='Choose a business inventory CSV from SEED Scanners.';return}
+      if(source.size>2*1024*1024){message.textContent='Choose a CSV up to 2 MiB.';return}
+      try{
+        const result=await post(path+'/csv',{...scope,csv:await source.text()});
+        if(file.isConnected)await openCount(null,null,null,result);
+      }catch(e){message.textContent=e.message}
+    });
+    const box=el('div',undefined,'branchCsv');
+    box.append(row(labeled('Business inventory CSV · '+active.name,file),preview),
+      note('Use Export business CSV in SEED Scanners. Review the containers and choose a count date before saving.'),message);
+    panel.append(box);
+  }
   if(data.editable){
     const guide=inventoryGuide(false,property),mode=el('select');
     option(mode,'inventory','All Items');option(mode,'container','One container');
@@ -162,7 +180,7 @@ function renderCounts(root,panel,data,active,refreshBranch,actions,all){
     for(const c of data.counts)option(pick,c.tau,'τ '+c.tau+(c.complete?' · Finished':' · Draft'));
     panel.append(row(labeled('Count history · all dates',pick),button('View containers',()=>openCount(Number(pick.value)))));
   }
-  async function openCount(day,initialFiles,mode){
+  async function openCount(day,initialFiles,mode,imported){
     let stored=day==null?null:await api(path+'/count?'+new URLSearchParams({...scope,tau:day}));
     if(!root.isConnected)return;
     const dialog=el('dialog',undefined,'stockEditor'),title=el('h2',active.name+' · '+(stored?'τ '+day:'New count'));
@@ -181,6 +199,8 @@ function renderCounts(root,panel,data,active,refreshBranch,actions,all){
     dialog.onclose=()=>{abort.abort();dialog.remove()};
     dialog.setAttribute('aria-label','Inventory count');
     dialog.append(row(title,button('Close',exit)));
+    if(imported)dialog.append(note('CSV review'+(imported.location?' · '+imported.location:'')+' → '+data.entity+' / '+active.name+
+      '. Check for overlapping stacks and missing containers before finishing this branch count.'));
     document.body.append(dialog);
     if(!editor){
       for(const c of stored.containers){
@@ -329,7 +349,8 @@ function renderCounts(root,panel,data,active,refreshBranch,actions,all){
       for(const item of record?.items||[])addStack(item,item.choices?.map(name=>({name})));
       recalculate();
     }
-    if(stored)stored.containers.forEach(container);else container();
+    if(imported){imported.containers.forEach(container);dirty=true}
+    else if(stored)stored.containers.forEach(container);else container();
     function canSaveScan(){
       if(stored)return true;
       if(!tau.value||!tau.validity.valid){
